@@ -1,55 +1,62 @@
 # ReMix
 
-ReMix is a Python library for Monte Carlo gradient estimation with finite
-mixtures of PyTorch distributions. The package includes a `Mixture`
-distribution, an `ELBOObjective`, and gradient estimators.
+Monte Carlo gradient estimation for finite mixture distributions in PyTorch.
+
+ReMix fits a variational mixture `q(z) = sum_k w_k p_k(z)` to a target density by
+maximizing the ELBO. Components may come from different families
+(`Normal`, `Laplace`, ...) and need not be reparameterizable.
 
 ## Installation
 
-Install the published package from PyPI:
+### Requirements
 
-```bash
-python -m pip install remix-vi
+- Python >= 3.10
+- PyTorch >= 2.0
+
+### From source
+
+```
+git clone https://github.com/intsystems/remix.git
+python -m pip install ./remix/src
 ```
 
-For an editable install while developing from the repository root:
+**Uninstall**
 
-```bash
-python -m pip install -e ./src
+```
+python -m pip uninstall remix
 ```
 
-## Repository structure
+## Quick start
 
-```text
-.
-├── .github/workflows/  # CI and documentation workflows
-├── blogpost/           # Blog post sources and related material
-├── docs/               # MkDocs configuration and documentation sources
-├── examples/           # Runnable usage examples
-├── paper/              # Research paper sources and bibliography
-├── slides/             # Presentation sources and PDFs
-├── src/
-│   ├── remix/          # Library package
-│   ├── requirements.txt
-│   └── setup.py        # Distribution metadata and package dependencies
-├── tests/              # Automated tests
-├── architecture.md     # Design notes
-├── README.md           # Project overview and quick start
-└── LICENSE
+```python
+import torch
+from torch.distributions import Laplace, Normal
+
+from remix import ELBOObjective, Mixture, ScoreFunction
+
+components = [Normal(-2.0, 1.0), Laplace(2.0, 1.0)]
+target = Mixture(torch.tensor([0.2, 0.8]).log(), components)
+
+logits = torch.nn.Parameter(torch.zeros(len(components)))
+optimizer = torch.optim.Adam([logits], lr=0.05)
+objective = ELBOObjective(target.log_prob)
+estimator = ScoreFunction(n_samples=512)
+
+for _ in range(300):
+    optimizer.zero_grad()
+    result = estimator.estimate(Mixture(logits, components), objective)
+    result.surrogate_loss.backward()
+    optimizer.step()
+
+print(logits.detach().softmax(-1))  # close to [0.2, 0.8]
 ```
 
-The Python package lives in `src/remix/`: `distributions.py` implements
-mixtures, `objectives.py` defines the ELBO objective, and `estimators.py`
-contains gradient estimators.
+A runnable version is in `examples/benchmark.py`.
 
-`examples/benchmark.py` is a runnable demonstration, not a benchmark suite. It
-fits mixture weights for Normal, Laplace, and mixed Normal/Laplace distributions
-and reports estimated KL divergence before and after training. It uses `tqdm`
-for its progress bar; install it with `python -m pip install tqdm` before
-running the example:
+## Main classes
 
-```bash
-python examples/benchmark.py
-```
-
-See the [API reference](autodoc/train.md) for the documented public classes.
+| Class | Purpose |
+|---|---|
+| [`Mixture`](api/distributions.md) | Mixture density: sampling, `log_prob`, responsibilities. |
+| [`ELBOObjective`](api/objectives.md) | ELBO integrand `log p(z) - log q(z)`. |
+| [`ScoreFunction`](api/estimators.md) | REINFORCE gradient estimator with a constant baseline. |
