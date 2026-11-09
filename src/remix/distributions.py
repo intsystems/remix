@@ -4,41 +4,33 @@ from collections.abc import Sequence
  
 import torch
 from torch import Tensor
-from torch.distributions import (
-    Categorical,
-    Distribution,
-    Independent,
-    MixtureSameFamily,
-)
- 
-# Alternative parameterisations of one and the same distribution. A
-# constructor accepts only one of them, so ``detach_distribution`` keeps the
-# first name of a group that it finds on the instance.
+from torch.distributions import Categorical, Distribution, Independent, MixtureSameFamily
+
+# Different parameterisations of the same distribution: a constructor accepts
+# only one of them, so ``detach_distribution`` keeps the first one it finds.
 _EXCLUSIVE_PARAM_GROUPS = (
     ("logits", "probs"),
     ("scale_tril", "covariance_matrix", "precision_matrix"),
 )
- 
- 
+
+
 def detach_distribution(dist: Distribution) -> Distribution:
     """Rebuild ``dist`` with all parameters cut from the autograd graph.
- 
-    The result has the same density, but no gradient flows into its
-    parameters. A sample ``z`` passed to its ``log_prob`` keeps its own
-    gradient, which is what the Sticking-the-Landing trick needs.
- 
+
+    The result has the same density, but no gradient flows into its parameters.
+    A sample ``z`` passed to its ``log_prob`` keeps its own gradient, which is
+    what the Sticking-the-Landing trick needs.
+
     Supports ``Independent``, ``MixtureSameFamily``, any distribution that
-    defines its own ``detach()`` and every distribution built from the
-    tensors listed in ``arg_constraints`` (``Normal``, ``StudentT``,
-    ``Laplace``, ``MultivariateNormal``, ``Categorical``, ...).
+    defines its own ``detach()`` and every distribution built from the tensors
+    listed in ``arg_constraints`` (``Normal``, ``StudentT``, ``Laplace``,
+    ``MultivariateNormal``, ``Categorical``, ...).
     """
-    # A distribution may know how to detach itself (custom components).
     if hasattr(dist, "detach") and callable(dist.detach):
         return dist.detach()
- 
+
     validate_args = dist._validate_args
- 
-    # Wrappers: detach what they wrap, then rebuild the wrapper itself.
+
     if isinstance(dist, Independent):
         return Independent(
             detach_distribution(dist.base_dist),
@@ -51,29 +43,36 @@ def detach_distribution(dist: Distribution) -> Distribution:
             detach_distribution(dist.component_distribution),
             validate_args=validate_args,
         )
- 
-    # Plain distributions: take the parameters stored on the instance. A
-    # lazily computed alternative (``probs`` next to ``logits``) may be
-    # cached there as well, so only one name per exclusive group is kept.
-    names = [
-        name
-        for name in getattr(dist, "arg_constraints", {})
-        if name in dist.__dict__
-    ]
+
+    names = [name for name in getattr(dist, "arg_constraints", {}) if name in dist.__dict__]
     for group in _EXCLUSIVE_PARAM_GROUPS:
         present = [name for name in group if name in names]
         for redundant in present[1:]:
             names.remove(redundant)
     if not names:
         raise NotImplementedError(
-            f"Cannot detach {type(dist).__name__}: "
-            "wrap it or give it a detach() method."
+            f"Cannot detach {type(dist).__name__}: wrap it or give it a detach() method."
         )
- 
+
     params = {name: getattr(dist, name).detach() for name in names}
     return type(dist)(**params, validate_args=validate_args)
- 
- 
+
+
+def _detach_distribution(distribution: Distribution) -> Distribution:
+    """Copy a distribution with stored tensors and nested distributions detached.
+
+    ``arg_constraints`` describes parameter validation, not a complete
+    constructor schema, so it cannot reliably reconstruct every distribution.
+    """
+    detached = copy.copy(distribution)
+    for name, value in vars(distribution).items():
+        if isinstance(value, Tensor):
+            setattr(detached, name, value.detach())
+        elif isinstance(value, Distribution):
+            setattr(detached, name, _detach_distribution(value))
+    return detached
+
+
 class Mixture:
     """An unbatched mixture, components share event shape and base measure."""
  
@@ -163,16 +162,14 @@ class Mixture:
             one over the last dimension.
         """
         return self._log_joint(z).softmax(dim=-1)
- 
+
     def detach(self) -> "Mixture":
-        """Return a copy with the same density and parameters without grad.
- 
-        Gradients still flow through the argument ``z`` of ``log_prob``, but
-        not into the weights and component parameters (the "stop gradient"
-        of STL).
+        """Return a copy with the same density whose parameters carry no gradient.
+
+        Gradients still flow through the argument ``z`` of ``log_prob``, but not
+        into the weights and component parameters (the "stop gradient" of STL).
         """
         return Mixture(
             self.logits.detach(),
             [detach_distribution(c) for c in self.components],
         )
- 
