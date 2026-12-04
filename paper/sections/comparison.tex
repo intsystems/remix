@@ -1,4 +1,3 @@
-\clearpage
 \section{Comparing the Estimators}
 \label{sec:comparison}
 Table~\ref{tab:estimators} compares the four estimators in
@@ -182,9 +181,16 @@ point fixed gives the negative of the mixture score as its direct derivative.
  \partial_\lambda f_\theta(Z) &= -\partial_\lambda\log q_\theta(Z) = -s_\lambda .
 \end{align*}
 This direct derivative has mean zero. Sticking the Landing (STL) omits it
-and keeps the derivatives due to sampling~\citep{roeder2017stl}. When the
-mixture equals the posterior, the density ratio equals the evidence $p(x)$
-at every point. The objective is then the constant $L=\log p(x)$ and its
-sample slope is zero. The stratified and implicit estimates vanish on every
-draw. The score-function estimate and the post-stratified logit estimate can
-still vary with the draw.
+and keeps the derivatives due to sampling~\citep{roeder2017stl}. In
+Eq.~\eqref{eq:score}, the direct derivative in the plain estimator has
+the same effect as increasing the baseline by one in the STL estimator.
+On the same draw,
+\begin{equation*}
+ \widehat g_{\lambda,\mathrm{plain}}(b) = (f_\theta(Z)-b-1)s_\lambda
+ = \widehat g_{\lambda,\mathrm{STL}}(b+1).
+\end{equation*}
+When the mixture equals the posterior, the objective is the constant
+$L=\log p(x)$ and its slope with respect to $Z$ is zero. With STL, the
+stratified and implicit estimates vanish on every draw. The score-function
+estimate is $(L-b)s_\lambda$, so setting $b=L$ makes it zero on every draw.
+The post-stratified logit estimate is $L(r_j(Z)-\pi_j)$.

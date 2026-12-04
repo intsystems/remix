@@ -41,24 +41,42 @@ the weighted sample average. The path term uses the objective slope at
 each component's own draw.
 
 \paragraph*{Implicit reparameterization.}
-Draw $Z\sim q_\theta$. In one dimension the mixture cumulative distribution
-function (CDF) $F_\theta$ assigns it a rank $U=F_\theta(Z)$, uniform on
-$[0,1]$. As $\lambda$ varies, follow the point with that same
-rank~\citep{figurnov2018implicit}. Differentiating $F_\theta(Z)=U$ and
-applying the chain rule gives the sample velocity $v(Z)$ and the estimate
+For a scalar mixture draw $Z$, its rank $U=F_\theta(Z)$ is the probability
+mass to its left, given by the mixture cumulative distribution function
+(CDF) $F_\theta$. This rank is uniform on $[0,1]$. As $\lambda$ changes,
+follow the point with the same rank~\citep{figurnov2018implicit}.
+
+Let $v(Z)$ be the derivative of the sample location with respect to
+$\lambda$ along this path. Keeping $F_\theta(Z)=U$ fixed gives
+\begin{equation*}
+ 0 = \partial_\lambda F_\theta(Z) + q_\theta(Z)\,v(Z).
+\end{equation*}
+The first term measures the change in mass at the old location. The
+second measures the change caused by moving the sample, since the density
+$q_\theta$ is the slope of the CDF. Solve for $v(Z)$ and multiply by the
+objective's slope to get the sampling term in the gradient estimate.
 \begin{equation}
  v(Z)=-\frac{\partial_\lambda F_\theta(Z)}{q_\theta(Z)},\qquad
  \widehat g_\lambda
  = \partial_\lambda f_\theta(Z)+\nabla_z f_\theta(Z)^\top v(Z).
  \label{eq:implicit}
 \end{equation}
-If $F_j$ denotes the CDF of component $j$, then
-$\partial_{\alpha_j}F_\theta=\pi_j(F_j-F_\theta)$ gives the numerator
-for a logit. In higher dimensions, hold fixed the conditional ranks
-$S_{\theta,i}(z)=F_\theta(z_i\mid z_1,\ldots,z_{i-1})$ for $i=1,\ldots,d$.
-Their Jacobian $D_z S_\theta$ is lower triangular. Solving
-$(D_z S_\theta)v=-\partial_\lambda S_\theta$ at $Z$ gives the velocity in
-Eq.~\eqref{eq:implicit} wherever the conditional densities are positive.
+Let $F_j$ be the CDF of component $j$. For its logit $\alpha_j$, the
+partial CDF derivative is $\partial_{\alpha_j}F_\theta=\pi_j(F_j-F_\theta)$.
+For two Gaussians with the same scale, increasing the logit of the left
+Gaussian raises the cumulative probability at the old location. The point
+moves left to restore the original rank. The estimator evaluates the CDF
+derivative and density at an ordinary mixture draw to obtain $v(Z)$.
+
+For a vector draw, keep one rank fixed per coordinate. The first uses its
+marginal CDF. Each later rank $S_{\theta,i}(z)=F_\theta(z_i\mid z_1,\ldots,z_{i-1})$
+is measured after conditioning on the previous coordinates. For factorized
+components, those coordinates update the component weights in the conditional
+mixture. The ranks form the vector $S_\theta$ with lower triangular Jacobian
+$D_z S_\theta$ because rank $i$ depends only on coordinates $1$ through $i$.
+For the vector $v$ of sample derivatives, solve
+$(D_z S_\theta)v=-\partial_\lambda S_\theta$ at $Z$ where the conditional
+densities are positive. The sampling term is $\nabla_z f_\theta(Z)^\top v$.
 
 \paragraph*{Post-stratified.}
 Draw one $Z\sim q_\theta$. For a given label $C=k$, a component parameter
