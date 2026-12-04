@@ -1,25 +1,54 @@
-# Project template 
+# ReMix
 
-[<img src="coverage-badge.svg">](https://github.com/intsystems/SoftwareTemplate-simplified/tree/master)
-[<img src="https://img.shields.io/badge/github%20pages-121013?style=for-the-badge&logo=github&logoColor=white">](https://intsystems.github.io/SoftwareTemplate-simplified)
+ReMix is a Python library for Monte Carlo gradient estimation with finite
+mixtures of PyTorch distributions. It provides a mixture distribution, an ELBO
+objective, and gradient estimators that return a value for monitoring and a
+surrogate loss for optimization.
 
+## Repository structure
 
+- `src/remix/` — library implementation:
+  - `distributions.py` — finite `Mixture` distribution.
+  - `objectives.py` — `ELBOObjective`.
+  - `estimators.py` — gradient-estimator interface and `ScoreFunction`.
+- `examples/benchmark.py` — runnable example, not a benchmark suite. It
+  optimizes mixture weights for Normal, Laplace, and mixed Normal/Laplace
+  distributions, and prints the estimated KL divergence before and after
+  training.
+- `tests/` — automated tests.
+- `docs/` — MkDocs documentation.
+- `paper/`, `blogpost/`, `slides/` — research paper, accompanying blog post,
+  and presentation materials.
+- `architecture.md` — design notes.
 
+## Installation
 
-## Abstract
-This is a simplified template for software/libraries at Intelligent Systems.
+Install the published package from PyPI:
 
-The template is inherited from [Project template](https://github.com/intsystems/ProjectTemplate)
+```bash
+python -m pip install remix-vi
+```
 
-## Repository creation
-After repository creation (recommended way is not to fork, but use is as a template), please do the steps from [this manual](https://github.com/intsystems/.github/blob/main/profile/repository_structure_rtfm.md).
+For an editable install while developing from the repository root:
 
-## Master branch
-By desing, master branch is protected from committing.  You should make pull requests to make changes into it.
+```bash
+python -m pip install -e ./src
+```
 
-## Documentation and test coverage
-Documentation and test coverage badges can be updated automatically using [github actions](.github/workflows).
+## Run the example
 
-Initially both of these workflows are disabled (but can be run via "Actions" page).
+The example additionally uses `tqdm` for its progress bar:
 
-To enable them automatically on push to master branch, change corresponding "yaml" files.
+```bash
+python -m pip install tqdm
+python examples/benchmark.py
+```
+
+## Documentation and tests
+
+See [`docs/`](docs/) for the documentation source. Run the tests from the
+repository root with:
+
+```bash
+python -m pytest
+```

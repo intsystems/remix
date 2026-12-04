@@ -43,5 +43,6 @@ class ScoreFunction(GradientEstimator):
         log_q = q.log_prob(z)
         values = objective.evaluate(q, z)
         
+        # Keep the objective's direct parameter gradient alongside the score term.
         surrogate = (values.detach() - self.baseline) * log_q + values
         return EstimateResult(values.detach().mean(), -surrogate.mean())

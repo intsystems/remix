@@ -8,15 +8,17 @@ from .distributions import Mixture
 
 
 class ELBOObjective:
-    """ELBO integrand, log_joint and log_prob must have identical shapes."""
+    """Compute ``log_joint(z) - log_q(z)``, optionally detaching q for STL.
+
+    The log-joint and mixture log-probability must have identical shapes.
+    """
 
     def __init__(self, log_joint: Callable[[Tensor], Tensor], stl: bool = False):
-        if stl:
-            raise NotImplementedError("STL is not implemented in this score-function proof of concept.")
         self.log_joint = log_joint
+        self.stl = stl
 
     def evaluate(self, q: Mixture, z: Tensor) -> Tensor:
-        log_q = q.log_prob(z)
+        log_q = (q.detach() if self.stl else q).log_prob(z)
         log_p = self.log_joint(z)
         if log_p.shape != log_q.shape:
             raise ValueError("log_joint and log_prob must have identical shapes, use Independent for vector events.")

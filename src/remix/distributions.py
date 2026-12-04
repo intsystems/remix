@@ -1,10 +1,26 @@
 """Finite mixtures with arbitrary compatible component families."""
 
+import copy
 from collections.abc import Sequence
 
 import torch
 from torch import Tensor
 from torch.distributions import Categorical, Distribution
+
+
+def _detach_distribution(distribution: Distribution) -> Distribution:
+    """Copy a distribution with stored tensors and nested distributions detached.
+
+    ``arg_constraints`` describes parameter validation, not a complete
+    constructor schema, so it cannot reliably reconstruct every distribution.
+    """
+    detached = copy.copy(distribution)
+    for name, value in vars(distribution).items():
+        if isinstance(value, Tensor):
+            setattr(detached, name, value.detach())
+        elif isinstance(value, Distribution):
+            setattr(detached, name, _detach_distribution(value))
+    return detached
 
 
 class Mixture:
@@ -41,6 +57,12 @@ class Mixture:
 
     def log_prob(self, z: Tensor) -> Tensor:
         return torch.logsumexp(self._log_joint(z), dim=-1)
+
+    def detach(self) -> "Mixture":
+        return Mixture(
+            self.logits.detach(),
+            [_detach_distribution(component) for component in self.components],
+        )
 
     def responsibilities(self, z: Tensor) -> Tensor:
         """Return posterior component probabilities for each sample."""

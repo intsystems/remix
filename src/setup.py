@@ -20,7 +20,7 @@ requirements = '\n'.join(
 
 setup(
     # metadata
-    name='remix',
+    name='remix-vi',
     version='1.0.0',
     license='MIT',
     description='ReMix: gradient estimation for mixture distributions',

@@ -1,4 +1,4 @@
-site_name: SoftwareTemplate-Simplified
+site_name: ReMix
 docs_dir: source
 plugins:
 - mkdocstrings:
@@ -32,6 +32,5 @@ theme:
 
 nav:
   - Home: index.md
-  - Code docummentation:
-    - Train: autodoc/train.md 
+  - API reference: autodoc/train.md
   
