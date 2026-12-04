@@ -1,2 +1,48 @@
 \section{Experiments}
-% Add section content here.
+\label{sec:experiments}
+We measure gradient variance at two fixed mixtures of unit-variance
+Gaussians with means $-1.5$ and $0.5$. The second component has weight
+$\pi_2=0.5$ in the balanced mixture and $\pi_2=0.05$ in the imbalanced
+mixture. For $f(z)=-z^2/2$, the exact gradients for the second component's
+logit $\alpha_2$ and mean $\mu_2$ are $\pi_2(1-\pi_2)$ and $-\pi_2/2$.
+
+Each gradient estimate uses objective values at 16 points. Stratification
+draws eight points per component. The other estimators share the same 16
+mixture draws for each estimate, and score-function uses a zero baseline.
+At each setting we pool 1,024 gradient estimates from each of three seeds
+(123, 456, and 789) and compute the sample variance. We run the ReMix
+implementations from revision \texttt{73b5d1d} in double
+precision.\footnote{The reproduction script is \texttt{examples/estimator\_variance.py}.}
+The empirical means are within $0.004$ of the exact gradients.
+
+\begin{table}[!htb]
+ \caption{Empirical gradient variances multiplied by $10^3$. The estimators
+ use the same number of objective evaluations at each mixture.}
+ \label{tab:experiment-variance}
+ \centering
+ \ifdgruyterstyle\baretabulars\fi
+ \sffamily\small
+ \begin{tabular}{@{}lrrrr@{}}
+  \toprule
+  & \multicolumn{2}{c}{Balanced ($\pi_2=0.5$)}
+  & \multicolumn{2}{c}{Imbalanced ($\pi_2=0.05$)} \\
+  \cmidrule(lr){2-3}\cmidrule(l){4-5}
+  Estimator & Logit $\alpha_2$ & Mean $\mu_2$ & Logit $\alpha_2$ & Mean $\mu_2$ \\
+  \midrule
+  Score-function  & 43.91 & 134.18 & 3.27 & 16.33 \\
+  Stratified      & 27.02 &  30.24 & 0.98 &  0.30 \\
+  Implicit        & 15.98 &  29.70 & 0.99 &  2.51 \\
+  Post-stratified & 43.91 &  29.70 & 3.27 &  2.51 \\
+  \bottomrule
+ \end{tabular}
+\end{table}
+
+On each shared batch, the post-stratified gradient for the logit agrees
+with the score-function estimate, and its gradient for the mean agrees
+with the implicit estimate to floating-point precision. These are the per-draw identities from
+Section~\ref{sec:comparison}. Implicit has the lowest logit variance at
+balanced weights, where it estimates weight changes by tracking how they
+move the sampled points. At $\pi_2=0.05$, the probability that none of the
+16 mixture draws selects the second component is $0.95^{16}\approx0.44$.
+Stratification samples that component in every batch and has the lowest
+variance for its mean gradient in this setting (Table~\ref{tab:experiment-variance}).

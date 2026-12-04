@@ -1,7 +1,7 @@
-ReMix is a PyTorch library for optimizing finite mixtures. We compare the
-sampling cost and parameter updates of four unbiased gradient estimators.
-Stratification evaluates the objective in every component. For a quadratic
-objective on a two-Gaussian mixture, the post-stratified update at one draw
-matches the implicit update for the means and the zero-baseline score-function
-update for the weights. We demonstrate the shared training interface at a
-fixed budget of objective evaluations.
+Fitting a mixture distribution requires gradients for the component weights
+and for the parameters of each component. We present ReMix, a PyTorch library
+with a common training interface for four unbiased gradient estimators. We
+compare their sampling schemes and computational requirements and measure the
+variance of their estimates at the same number of objective evaluations per
+update. The estimator with the lowest observed variance depends on the mixture
+weights and on which parameter is being updated.
