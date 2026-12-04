@@ -41,12 +41,15 @@ def collect_gradients(estimator, second_weight, seed):
     return torch.stack(gradients)
 
 
-def make_estimators():
+def make_estimators(component_count=2, evaluations=OBJECTIVE_EVALUATIONS):
+    per_component, remainder = divmod(evaluations, component_count)
+    if remainder:
+        raise ValueError("Budget must be divisible by the component count")
     return (
-        ScoreFunction(n_samples=OBJECTIVE_EVALUATIONS, baseline=0),
-        Stratified(n_samples=OBJECTIVE_EVALUATIONS // 2),
-        Implicit(n_samples=OBJECTIVE_EVALUATIONS),
-        PostStratified(n_samples=OBJECTIVE_EVALUATIONS),
+        ScoreFunction(n_samples=evaluations, baseline=0),
+        Stratified(n_samples=per_component),
+        Implicit(n_samples=evaluations),
+        PostStratified(n_samples=evaluations),
     )
 
 
