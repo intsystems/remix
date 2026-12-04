@@ -1,2 +1,79 @@
 \section{Experiments}
-% Add section content here.
+\label{sec:experiments}
+We use the scalar estimators from ReMix revision \texttt{73b5d1d} in double
+precision with seeds 123, 456, and 789. The score-function estimator uses a
+zero baseline.
+
+\subsection{Fitting mixture densities}
+We fit four targets (Fig.~\ref{fig:mixture-density-fits}). The first mixes two
+unit-variance Gaussians. The next has three overlapping Gaussians. The last
+two are Laplace mixtures, one with a component of weight $0.08$ and one with
+four components of unequal scale. Each fitted mixture uses the target's
+component count, families and scales. We initialize the weights uniformly and
+space the initial locations evenly between $-1.2$ and $1.2$.
+
+We learn the weights and locations by minimizing the Kullback--Leibler
+divergence from the fit to the target, using the ELBO objective with STL
+from Listing~\ref{lst:remix-training}. Each run uses 60 Adam steps at learning
+rate $0.05$ and evaluates the objective at 24 points per step. Stratification
+divides these points equally among the components.\footnote{The fitting script
+is \texttt{examples/fit\_mixture\_density.py}.}
+
+\begin{figure}[!htb]
+ \centering
+ \includegraphics[width=\linewidth]{figures/mixture-density-fits.pdf}
+ \caption{Target and fitted densities in four mixture settings. Each
+ estimator curve averages three fits after 1,440 objective evaluations
+ per run.}
+ \label{fig:mixture-density-fits}
+\end{figure}
+
+The Gaussian fits closely track their targets. The Laplace cases show
+larger differences between the fits near the low-weight component and
+the narrow density peaks.
+
+\subsection{Gradient variance at fixed mixtures}
+We measure gradient variance at two fixed mixtures of unit-variance
+Gaussians with means $-1.5$ and $0.5$. The second component has weight
+$\pi_2=0.5$ in the balanced mixture and $\pi_2=0.05$ in the imbalanced
+mixture. For $f(z)=-z^2/2$, the exact gradients for the second component's
+logit $\alpha_2$ and mean $\mu_2$ are $\pi_2(1-\pi_2)$ and $-\pi_2/2$.
+
+Each estimate evaluates the objective at 16 points. Stratification draws
+eight per component, and the three mixture-sampling estimators share the same
+16 draws per estimate. At each setting we pool 1,024 gradient estimates from
+each seed and compute the sample variance.\footnote{The variance script is
+\texttt{examples/estimator\_variance.py}.} The empirical means are within
+$0.004$ of the exact gradients.
+
+\begin{table}[!htb]
+ \caption{Empirical gradient variances multiplied by $10^3$. The estimators
+ use the same number of objective evaluations at each mixture.}
+ \label{tab:experiment-variance}
+ \centering
+ \ifdgruyterstyle\baretabulars\fi
+ \sffamily\small
+ \begin{tabular}{@{}lrrrr@{}}
+  \toprule
+  & \multicolumn{2}{c}{Balanced ($\pi_2=0.5$)}
+  & \multicolumn{2}{c}{Imbalanced ($\pi_2=0.05$)} \\
+  \cmidrule(lr){2-3}\cmidrule(l){4-5}
+  Estimator & Logit $\alpha_2$ & Mean $\mu_2$ & Logit $\alpha_2$ & Mean $\mu_2$ \\
+  \midrule
+  Score-function  & 43.91 & 134.18 & 3.27 & 16.33 \\
+  Stratified      & 27.02 &  30.24 & 0.98 &  0.30 \\
+  Implicit        & 15.98 &  29.70 & 0.99 &  2.51 \\
+  Post-stratified & 43.91 &  29.70 & 3.27 &  2.51 \\
+  \bottomrule
+ \end{tabular}
+\end{table}
+
+On each shared batch, the post-stratified gradient for the logit agrees
+with the score-function estimate, and its gradient for the mean agrees
+with the implicit estimate to floating-point precision. These are the
+per-draw identities from Section~\ref{sec:comparison}. Implicit has the lowest
+logit variance at balanced weights. It estimates weight changes by tracking
+how they move the sampled points. At $\pi_2=0.05$, the probability that none
+of the 16 mixture draws selects the second component is $0.95^{16}\approx0.44$.
+Stratification samples that component in every batch and has the lowest
+variance for its mean gradient in this setting (Table~\ref{tab:experiment-variance}).
