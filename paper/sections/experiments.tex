@@ -1,19 +1,44 @@
 \section{Experiments}
 \label{sec:experiments}
+We use the scalar estimators from ReMix revision \texttt{73b5d1d} in double
+precision with seeds 123, 456, and 789. Each estimate evaluates the objective
+at 16 points. Stratification draws eight per component, and the score-function
+estimator uses a zero baseline.
+
+\subsection{Fitting the mixture density}
+The target has two unit-variance Gaussians with means $-1.7$ and $1.4$ and
+weights $0.3$ and $0.7$. We start the fitted mixture at means $-0.8$ and $0.9$
+and weights $0.6$ and $0.4$. We fit the weights and means by minimizing the
+Kullback--Leibler divergence from the fitted mixture to the target, using the
+ELBO objective with STL from Listing~\ref{lst:remix-training}. All four methods
+use 80 Adam steps at learning rate $0.05$, with the component variances fixed
+at one. Figure~\ref{fig:mixture-density-fits} shows the densities after 20 and
+80 updates, corresponding to 320 and 1,280 objective evaluations per run.
+Numerical integration of the absolute density error over the plotted interval
+gives a value below $0.01$ for each final fit.\footnote{The fitting script is
+\texttt{examples/fit\_mixture\_density.py}.}
+
+\begin{figure}[!htb]
+ \centering
+ \includegraphics[width=\linewidth]{figures/mixture-density-fits.pdf}
+ \caption{Target and fitted mixture densities for the four estimators.
+ Solid curves average the three fits at each checkpoint. Shading spans
+ the pointwise minimum and maximum of the final fits.}
+ \label{fig:mixture-density-fits}
+\end{figure}
+
+\subsection{Gradient variance at fixed mixtures}
 We measure gradient variance at two fixed mixtures of unit-variance
 Gaussians with means $-1.5$ and $0.5$. The second component has weight
 $\pi_2=0.5$ in the balanced mixture and $\pi_2=0.05$ in the imbalanced
 mixture. For $f(z)=-z^2/2$, the exact gradients for the second component's
 logit $\alpha_2$ and mean $\mu_2$ are $\pi_2(1-\pi_2)$ and $-\pi_2/2$.
 
-Each gradient estimate uses objective values at 16 points. Stratification
-draws eight points per component. The other estimators share the same 16
-mixture draws for each estimate, and score-function uses a zero baseline.
-At each setting we pool 1,024 gradient estimates from each of three seeds
-(123, 456, and 789) and compute the sample variance. We run the ReMix
-implementations from revision \texttt{73b5d1d} in double
-precision.\footnote{The reproduction script is \texttt{examples/estimator\_variance.py}.}
-The empirical means are within $0.004$ of the exact gradients.
+The three estimators that sample from the full mixture share the same 16
+draws per estimate. At each setting we pool 1,024 gradient estimates from each
+seed and compute the sample variance.\footnote{The variance script is
+\texttt{examples/estimator\_variance.py}.} The empirical means are within
+$0.004$ of the exact gradients.
 
 \begin{table}[!htb]
  \caption{Empirical gradient variances multiplied by $10^3$. The estimators
@@ -39,10 +64,10 @@ The empirical means are within $0.004$ of the exact gradients.
 
 On each shared batch, the post-stratified gradient for the logit agrees
 with the score-function estimate, and its gradient for the mean agrees
-with the implicit estimate to floating-point precision. These are the per-draw identities from
-Section~\ref{sec:comparison}. Implicit has the lowest logit variance at
-balanced weights, where it estimates weight changes by tracking how they
-move the sampled points. At $\pi_2=0.05$, the probability that none of the
-16 mixture draws selects the second component is $0.95^{16}\approx0.44$.
+with the implicit estimate to floating-point precision. These are the
+per-draw identities from Section~\ref{sec:comparison}. Implicit has the lowest
+logit variance at balanced weights. It estimates weight changes by tracking
+how they move the sampled points. At $\pi_2=0.05$, the probability that none
+of the 16 mixture draws selects the second component is $0.95^{16}\approx0.44$.
 Stratification samples that component in every batch and has the lowest
 variance for its mean gradient in this setting (Table~\ref{tab:experiment-variance}).

@@ -41,14 +41,18 @@ def collect_gradients(estimator, second_weight, seed):
     return torch.stack(gradients)
 
 
-def main():
-    torch.set_num_threads(1)
-    estimators = (
+def make_estimators():
+    return (
         ScoreFunction(n_samples=OBJECTIVE_EVALUATIONS, baseline=0),
         Stratified(n_samples=OBJECTIVE_EVALUATIONS // 2),
         Implicit(n_samples=OBJECTIVE_EVALUATIONS),
         PostStratified(n_samples=OBJECTIVE_EVALUATIONS),
     )
+
+
+def main():
+    torch.set_num_threads(1)
+    estimators = make_estimators()
 
     for second_weight in (0.5, 0.05):
         print(f"\nSecond component weight: {second_weight}", flush=True)
