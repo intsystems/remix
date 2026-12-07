@@ -49,6 +49,7 @@ class Mixture:
  
     def sample(self, sample_shape: tuple) -> Tensor:
         sample_shape = torch.Size(sample_shape)
+        # Flatten sample dimensions so the component labels can index one axis.
         count = sample_shape.numel()
  
  
@@ -66,6 +67,7 @@ class Mixture:
  
  
     def log_prob(self, z: Tensor) -> Tensor:
+        # Log-sum-exp marginalizes components without summing tiny densities directly.
         return torch.logsumexp(self._log_joint(z), dim=-1)
 
     def responsibilities(self, z: Tensor) -> Tensor:

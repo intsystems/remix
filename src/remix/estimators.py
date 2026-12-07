@@ -102,6 +102,7 @@ class ScoreFunction(GradientEstimator):
         log_q = q.log_prob(z)
         values = objective.evaluate(q, z)
         
+        # Detach rewards in the score term; the baseline only reduces its variance.
         score_term = (values.detach() - self.baseline) * log_q
         surrogate = (
             score_term + values  # Retain direct gradients through the objective.
@@ -142,6 +143,7 @@ class Stratified(GradientEstimator):
 
         sample_shape = torch.Size([self.n_samples])
         z = torch.cat([component.rsample(sample_shape) for component in q.components])
+        # Restore component groups so each component mean gets its mixture weight.
         values = objective.evaluate(q, z).reshape(len(q.components), self.n_samples)
         estimate = (q.mixing.probs * values.mean(dim=1)).sum()
         return EstimateResult(estimate.detach(), -estimate)
@@ -160,6 +162,7 @@ def _sample_with_input_gradient(
     z = q.sample(torch.Size([n_samples])).detach().requires_grad_()
     values = objective.evaluate(q, z)
     if values.requires_grad:
+        # Implicit and post-stratified estimators need the objective's input gradient.
         (input_gradient,) = torch.autograd.grad(
             values.sum(), z, retain_graph=True, allow_unused=True
         )
@@ -265,6 +268,7 @@ class PostStratified(GradientEstimator):
                 "PostStratified encountered a non-finite inverse-CDF point."
             )
 
+        # Condition on z to average over its latent component assignment.
         responsibilities = q.responsibilities(z.detach()).detach()
         component_samples = (
             input_gradient.unsqueeze(-1) * responsibilities * transported
