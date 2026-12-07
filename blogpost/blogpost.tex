@@ -3,36 +3,38 @@
 \usepackage[a4paper, margin=2.5cm]{geometry}
 \usepackage{fontspec}
 \usepackage[english, bidi=default, provide=*]{babel}
-\usepackage{amsmath}
+\usepackage{amsmath, amssymb}
 \usepackage{booktabs}
+\usepackage{multirow}
 \babelfont{rm}{Noto Sans}
 \usepackage{xcolor}
 \usepackage{graphicx}
 \usepackage{indentfirst}
 \usepackage{setspace}
+\usepackage{float}
 \usepackage[colorlinks=true, linkcolor=primaryblue, urlcolor=primaryblue]{hyperref}
-\usepackage[most]{tcolorbox} % Для сплошного блока кода со скругленными углами
+\usepackage[most]{tcolorbox}
 
-\onehalfspacing % Междустрочный интервал 1.5
+\onehalfspacing
 
 \definecolor{primaryblue}{RGB}{37, 99, 235}
 \definecolor{darkgray}{RGB}{31, 41, 55}
-\definecolor{codebg}{RGB}{18, 19, 22} % Глубокий темный цвет, как на скриншоте
+\definecolor{codebg}{RGB}{18, 19, 22}
+\definecolor{notebg}{RGB}{239, 246, 255}
 
-% Настройка сплошного блока кода через tcolorbox + listings
 \tcbuselibrary{listings}
 \newtcblisting{codeblock}[1][]{
     colback=codebg,
     colframe=codebg,
-    arc=10pt,                 % Скругление углов
+    arc=10pt,
     boxrule=0pt,
-    left=14pt,                % Внутренний отступ слева
-    right=14pt,               % Внутренний отступ справа
-    top=12pt,                 % Внутренний отступ сверху
-    bottom=12pt,              % Внутренний отступ снизу
+    left=14pt,
+    right=14pt,
+    top=12pt,
+    bottom=12pt,
     listing only,
     listing options={
-        basicstyle=\ttfamily\small\color{white}\setstretch{1.15}, % Одинарный интервал внутри кода
+        basicstyle=\ttfamily\small\color{white}\setstretch{1.15},
         breaklines=true,
         showstringspaces=false,
         columns=flexible
@@ -40,96 +42,324 @@
     #1
 }
 
+\newtcolorbox{callout}[1][]{
+    colback=notebg,
+    colframe=primaryblue,
+    arc=6pt,
+    boxrule=0.8pt,
+    left=12pt,
+    right=12pt,
+    top=10pt,
+    bottom=10pt,
+    #1
+}
+
 \begin{document}
 
-\title{\textbf{Four Ways to Outsmart Randomness: The Quest for Better Gradients}}
-\author{Alexander Udeneev, Alexey Ponomarev, Lina Gorbunova, Maxim Ivanov \\ MIPT, 2026}
-\date{} % Убирает дату
+\title{\textbf{Four Ways to Outsmart Randomness: The Quest for Better Gradients in Mixture Models}}
+\author{Alexandr Udeneev, Maxim Ivanov, Lina Gorbunova, Alexey Ponomarev \\ MIPT, 2026}
+\date{}
 
 \maketitle
 
-\begin{figure}[h!]
+\begin{figure}[H]
     \centering
-    \includegraphics[width=\textwidth]{Mixture_man.jpg}
+    \includegraphics[width=0.92\textwidth]{Mixture_man.jpg}
 \end{figure}
 
-\section*{1. The Deep Learning Dilemma with Multi - Modal Data}
+\section*{1. The Deep Learning Dilemma with Multimodal Data}
 
-Picture this: you are training a state-of-the-art variational autoencoder or normalizing flow, and your data refuses to fit a nice, cozy unimodal Gaussian. Real - world uncertainty is messy, multimodal, and full of surprises. Naturally, you reach for \textbf{mixture distributions}.
+Fitting multimodal data, such as a sensor that switches between distinct operating regimes, calls for more than a single unimodal Gaussian. A natural choice is a \textbf{finite mixture distribution}:
+\begin{equation}
+q_{\theta}(z) = \sum_{k=1}^{K} \pi_k \, q_k(z; \phi_k), \qquad \pi = \operatorname{softmax}(\alpha),
+\label{eq:mixture_density}
+\end{equation}
+where $\alpha = (\alpha_1, \dots, \alpha_K)$ is a vector of unnormalized log-probabilities (\textbf{logits}), $\pi = (\pi_1, \dots, \pi_K)$ are the normalized mixture weights on the probability simplex, and $\phi_k$ are the parameters of the $k$-th continuous component density $q_k$ (such as component means $\mu_k$ and scales $\sigma_k$). Together, $\theta = (\alpha, \phi_1, \dots, \phi_K)$ denotes all learnable parameters of the variational distribution.
 
-Sampling from a mixture is straightforward - first draw a categorical component index, then sample from that specific component. But the moment you try to compute gradients via \texttt{loss.backward()}, PyTorch throws its hands up. Standard pathwise reparameterization fails because of the discrete component switch, and score - function estimators suffer from notoriously wild variance.
+\subsection*{Why Variational Inference Needs Low-Variance Mixture Gradients}
+In variational inference (VI), we approximate an intractable target density $p(x, z)$ by maximizing the Evidence Lower Bound (ELBO), which is equivalent to minimizing the Kullback-Leibler divergence $\mathrm{KL}(q_\theta \,\|\, p(\cdot \mid x))$ up to an additive constant:
+\begin{equation}
+\mathcal{J}(\theta) = \mathbb{E}_{Z \sim q_\theta}\big[f_\theta(Z)\big], \qquad f_\theta(z) = \log p(x, z) - \log q_\theta(z).
+\label{eq:elbo}
+\end{equation}
+To optimize $\mathcal{J}(\theta)$ with stochastic gradient ascent, we need unbiased, low-variance Monte Carlo estimates of $\nabla_\theta \mathcal{J}(\theta)$. For a single Gaussian $Z \sim \mathcal{N}(\mu, \sigma^2)$, the \textbf{reparameterization trick} (pathwise derivative) solves this cleanly: we sample parameter-free noise $\epsilon \sim \mathcal{N}(0, 1)$, apply the deterministic map $Z = \mu + \sigma \epsilon$, and backpropagate directly through $f_\theta(Z)$.
 
-\begin{quote}
-\textbf{The Developer Pain:} Every time researchers need mixture gradients for custom objectives or ELBO optimization, they end up rewriting custom reparameterization tricks from scratch. We built \textbf{ReMix} to solve this once and for all with a clean, modular Python library.
-\end{quote}
+For a mixture distribution, however, sampling is a two-stage hierarchical process:
+\begin{equation}
+C \sim \operatorname{Categorical}(\pi), \qquad Z \mid (C = k) \sim q_k(\cdot; \phi_k).
+\label{eq:hierarchical_sampling}
+\end{equation}
+Even when every individual component $q_k$ is reparameterizable via $Z_k = T_k(\epsilon_k; \phi_k)$, drawing the discrete component label $C$ introduces a non-differentiable switch. Standard pathwise automatic differentiation cannot propagate gradients across the discrete choice of $C$ to update the mixture logits $\alpha$.
+
+\subsection*{What Happens in Native PyTorch?}
+If you draw samples from PyTorch's built-in \texttt{torch.distributions.MixtureSameFamily} via \texttt{z = mixture.sample()} and differentiate the Monte Carlo ELBO $\frac{1}{N}\sum_{i=1}^N (\log p(x, z_i) - \log q_\theta(z_i))$ with standard autograd, the samples carry no gradient through the draw: PyTorch treats the $z_i$ as constants with respect to $\theta$, so only the $-\log q_\theta(z_i)$ term is differentiated at fixed points. For fixed component shapes, the remaining term has zero expected gradient with respect to the logits $\alpha$, because $\mathbb{E}_{Z \sim q_\theta}[\nabla_\theta \log q_\theta(Z)] = 0$-even when the mixture weight is wrong.
+
+\begin{callout}
+\textbf{The goal:} ReMix offers a single PyTorch interface for four unbiased gradient estimators of mixture objectives, so the estimator can be exchanged without changing the training loop.
+\end{callout}
 
 \section*{2. The ReMix API Architecture}
-ReMix bridges the gap between complex probabilistic formulations and standard PyTorch modules. You define your mixture components, pass them into a unified estimator interface, and let the library handle the underlying math seamlessly.
+
+ReMix separates the \textbf{probabilistic model} from the \textbf{gradient estimation strategy}. You define an unbatched \texttt{Mixture} distribution using a vector of learnable \texttt{logits} $\alpha$ and a list of PyTorch component distributions sharing an event shape and base measure, wrap your target log-joint density in \texttt{ELBOObjective}, and call \texttt{estimator.estimate(q, objective)}.
+
+Every estimator returns an \texttt{EstimateResult} object with two attributes:
+\begin{itemize}
+    \item \texttt{result.value}: a detached scalar tensor estimating $\mathcal{J}(\theta)$ for logging.
+    \item \texttt{result.surrogate\_loss}: a scalar differentiable surrogate whose gradient $\nabla_\theta \texttt{surrogate\_loss}$ equals $-\widehat{\nabla_\theta \mathcal{J}(\theta)}$, plugging directly into standard PyTorch optimizers.
+\end{itemize}
+
+Below is a complete, runnable training loop fitting the logits of a two-component Gaussian mixture from uniform initial weights $(0.5, 0.5)$ toward a target mixture with weights $(0.2, 0.8)$ at a matched budget of 32 objective evaluations per update:
 
 \begin{codeblock}
 import torch
 from torch.distributions import Normal
+from remix import ELBOObjective, Mixture, ScoreFunction, Stratified
 
-from remix import ELBOObjective, Mixture, ScoreFunction
-
+# 1. Define fixed components and the target mixture
 components = [Normal(-2.0, 1.0), Normal(2.0, 1.0)]
 target = Mixture(torch.tensor([0.2, 0.8]).log(), components)
+
+# 2. Initialize learnable mixture logits (softmax([0, 0]) = [0.5, 0.5])
 logits = torch.nn.Parameter(torch.zeros(2))
 
-objective = ELBOObjective(target.log_prob)
-estimator = ScoreFunction(n_samples=512, baseline=0.0)
+# 3. Configure ELBO objective with Sticking the Landing (stl=True)
+objective = ELBOObjective(target.log_prob, stl=True)
+
+# 4. Choose any estimator at a matched budget of 32 objective evaluations
+estimator = Stratified(n_samples=16)  # 16 draws x 2 components = 32 evaluations
+# Alternative: estimator = ScoreFunction(n_samples=32, baseline=0.0)
+
 optimizer = torch.optim.Adam([logits], lr=0.05)
+
+# 5. Standard PyTorch optimization loop
+for step in range(300):
+    optimizer.zero_grad()
+    q = Mixture(logits, components)
+    result = estimator.estimate(q, objective)
+    result.surrogate_loss.backward()
+    optimizer.step()
+
+print(result.value.item(), logits.detach().softmax(dim=-1))
 \end{codeblock}
 
+Switching algorithms requires changing only a single line: replacing \texttt{Stratified(n\_samples=16)} with \texttt{ScoreFunction(n\_samples=32)}, \texttt{Implicit(n\_samples=32)}, or \texttt{PostStratified(n\_samples=32)} keeps the rest of the training loop completely unchanged.
 
-\section*{3. Inside the Engine: Score-Function with Sticking the Landing}
-To make gradient updates stable, ReMix implements advanced variance reduction techniques. The Score-Function estimator with the \textbf{Sticking the Landing (STL)} modification is expressed as:
+\section*{3. Inside the Engine: Four Ways to Estimate Mixture Gradients}
+
+Consider a scalar parameter $\lambda \in \theta$ (either a mixture logit $\alpha_j$ or a coordinate $\eta$ of a component parameter $\phi_k$). Differentiating $\mathcal{J}(\theta) = \mathbb{E}_{Z \sim q_\theta}[f_\theta(Z)]$ produces two distinct terms:
+\begin{equation}
+\partial_\lambda \mathcal{J}(\theta) = \mathbb{E}_{Z \sim q_\theta}\big[\partial_\lambda f_\theta(Z)\big] + \partial_\lambda \mathbb{E}_{Z \sim q_\theta}\big[f_{\theta_\perp}(Z)\big],
+\label{eq:two_effects}
+\end{equation}
+where $\partial_\lambda f_\theta(z)$ differentiates the objective while holding the sampled point $z$ fixed, and the second term accounts for how the sampling distribution $q_\theta$ changes with $\lambda$.
+
+\subsection*{3.1 Score-Function Estimator and Sticking the Landing (STL)}
+The score-function (REINFORCE) estimator draws $Z \sim q_\theta$, holds $Z$ fixed, and applies the identity $\partial_\lambda q_\theta(z) = q_\theta(z)\,\partial_\lambda \log q_\theta(z)$ \cite{ranganath2014}. With a constant baseline $b$, the \textbf{plain} estimator (\texttt{stl=False}) is:
+\begin{equation}
+\hat{g}_{\lambda,\text{plain}}(b) = \partial_\lambda f_\theta(Z) + \big(f_\theta(Z) - b\big)\,\partial_\lambda \log q_\theta(Z).
+\label{eq:sf_plain}
+\end{equation}
+In variational inference, $f_\theta(z) = \log p(x, z) - \log q_\theta(z)$. Holding $Z$ fixed gives the negative mixture score as the direct derivative:
+\begin{equation}
+\partial_\lambda f_\theta(Z) = -\partial_\lambda \log q_\theta(Z).
+\end{equation}
+Because $\mathbb{E}_{Z \sim q_\theta}[-\partial_\lambda \log q_\theta(Z)] = 0$, this direct score term has zero expectation, yet it injects unnecessary variance on individual Monte Carlo draws. \textbf{Sticking the Landing (STL)} \cite{roeder2017} omits this direct score term (\texttt{stl=True}), keeping only the sampling contribution:
+\begin{equation}
+\hat{g}_{\lambda,\text{STL}}(b) = \big(f_\theta(Z) - b\big)\,\partial_\lambda \log q_\theta(Z).
+\label{eq:sf_stl}
+\end{equation}
+
+\begin{callout}
+\textbf{What Gets Detached When \texttt{stl=True}?} \\
+Setting \texttt{stl=True} does \emph{not} detach the entire objective $f_\theta(Z)$. Inside \texttt{ELBOObjective.evaluate(q, z)}, ReMix evaluates $\log p(x, z) - \log q_{\theta_\perp}(z)$ by detaching \textbf{only the direct dependence on the variational parameters $\theta$ inside $\log q_\theta(z)$}. Gradients still flow through the input $z$. Comparing \eqref{eq:sf_plain} and \eqref{eq:sf_stl} also shows an exact per-draw identity:
 \[
-g_{\text{STL}} = (f_{\theta}(Z) - b) \times \nabla_{\theta} \log q_{\theta}(Z)
+\hat{g}_{\lambda,\text{plain}}(b) = \big(f_\theta(Z) - b - 1\big)\,\partial_\lambda \log q_\theta(Z) = \hat{g}_{\lambda,\text{STL}}(b + 1).
 \]
-\textbf{Idea}: By detaching the objective evaluation $f_{\theta}(Z)$ in the computational graph while retaining the score term, we eliminate unnecessary variance spikes while keeping unbiased updates.
+When $q_\theta$ equals the exact posterior $p(z \mid x)$, the objective is the constant $L = \log p(x)$. With STL and $b = L$, the score-function estimate vanishes on every draw.
+\end{callout}
 
-\noindent\textbf{Other Estimators:} ReMix library also supports such algoritms as Stratified estimators, Implicit Reparameterization (IR), and Post-Stratified estimators. You can explore the implementation details, mathematical derivations, and benchmarks for all alternative methods directly in our repository:  \\
-\texttt{https://github.com/intsystems/remix} or in the core articles where they were first proposed (see \hyperlink{sec:references}{references}).
+\subsection*{3.2 Stratified Mixture Estimator (Multi-Sample)}
+Instead of drawing a discrete component label $C \sim \operatorname{Categorical}(\pi)$, stratification uses the explicit component sum $\mathcal{J}(\theta) = \sum_{k=1}^K \pi_k \mathbb{E}_{Z_k \sim q_k}[f_\theta(Z_k)]$ and draws one independent reparameterized sample $Z_k = T_k(\epsilon_k; \phi_k)$ from \emph{each} of the $K$ components \cite{morningstar2021}:
+\begin{equation}
+\hat{g}_{\lambda,\text{Strat}} = \sum_{k=1}^{K} \Big[ f_\theta(Z_k)\,\partial_\lambda \pi_k + \pi_k \Big( \partial_\lambda f_\theta(Z_k) + \nabla_z f_\theta(Z_k)^\top \partial_\lambda T_k(\epsilon_k; \phi_k) \Big) \Big].
+\label{eq:stratified}
+\end{equation}
+For a logit $\alpha_j$, the sampling contribution simplifies to $\pi_j(f_\theta(Z_j) - \bar{f})$, where $\bar{f} = \sum_{l=1}^K \pi_l f_\theta(Z_l)$ is the weighted sample average. Every component is sampled on every update, so the component counts are fixed and only the variation among draws within each component remains, at the cost of $K$ objective and slope evaluations.
+
+\subsection*{3.3 Implicit Reparameterization Trick (Single-Sample CDF Transport)}
+\textbf{Implicit Reparameterization} \cite{figurnov2018, burroni2026} obtains a pathwise derivative from a \emph{single} mixture draw $Z \sim q_\theta$ by keeping the sample's percentile fixed as $\theta$ varies. For a 1D continuous mixture with cumulative distribution function (CDF) $F_\theta(z) = \sum_{k=1}^K \pi_k F_k(z; \phi_k)$, the rank $U = F_\theta(Z)$ is uniform on $[0, 1]$. Differentiating $F_\theta(Z) = U$ implicitly with respect to $\lambda$ gives $0 = \partial_\lambda F_\theta(Z) + q_\theta(Z)\, v(Z)$, yielding the sample velocity $v(Z) = \partial_\lambda Z$:
+\begin{equation}
+v(Z) = -\frac{\partial_\lambda F_\theta(Z)}{q_\theta(Z)}, \qquad \hat{g}_{\lambda,\text{Imp}} = \partial_\lambda f_\theta(Z) + \nabla_z f_\theta(Z)^\top v(Z).
+\label{eq:implicit}
+\end{equation}
+For a logit $\alpha_j$, $\partial_{\alpha_j} F_\theta = \pi_j(F_j - F_\theta)$: raising the weight of a component to the left of $Z$ increases the cumulative mass to its left, shifting $Z$ leftward to preserve its rank. For multivariate vectors ($d > 1$), the method extends via conditional CDF ranks $S_{\theta,i}(z) = F_\theta(z_i \mid z_1, \dots, z_{i-1})$ and a triangular linear system $(D_z S_\theta(Z))^\top u = \nabla_z f_\theta(Z)$, which gives the sampling term $-u^\top \partial_\lambda S_\theta(Z)$ \cite{burroni2026}. The Implicit estimator in all our experiments below works with scalar continuous components that have differentiable CDFs.
+
+\subsection*{3.4 Post-Stratified Estimator (Single-Sample Responsibility Averaging)}
+The \textbf{Post-Stratified} estimator \cite{burroni2026} draws a single point $Z \sim q_\theta$ and averages component contributions weighted by the posterior probabilities (\textbf{responsibilities}) $r_k(Z) = \pi_k q_k(Z; \phi_k) / q_\theta(Z)$ that each component generated $Z$. When each component map $T_k$ is invertible, the noise $e_k = T_k^{-1}(Z; \phi_k)$ reconstructs $Z$ under component $k$ (e.g., $e_k = (Z - \mu_k)/\sigma_k$ for a Gaussian), giving:
+\begin{equation}
+\hat{g}_{\lambda,\text{Post}} = \partial_\lambda f_\theta(Z) + \sum_{k=1}^{K} r_k(Z) \Big[ \nabla_z f_\theta(Z)^\top \partial_\lambda T_k(e_k; \phi_k) + f_\theta(Z)\,\partial_\lambda \log \pi_k \Big].
+\label{eq:post_stratified}
+\end{equation}
+Because post-stratification conditions the joint label-noise gradient on the observed draw $Z$, its variance never exceeds that of the unconditioned joint estimator while requiring only a single evaluation of $f_\theta$ and $\nabla_z f_\theta$.
+
+\textbf{Which updates coincide?} Two per-draw identities explain several numbers below. (i) For a logit $\alpha_j$, the post-stratified estimate $f_\theta(Z)(r_j - \pi_j)$ equals the score-function estimate with baseline $b=0$ on the same draw, for any objective. (ii) For the mean $\mu_k$ of a Gaussian component, shifting $\mu_k$ shifts every draw of that component by the same amount, which gives the mixture draw the velocity $r_k(Z)$. Post-stratification obtains the same velocity by weighting the component's unit shift by its responsibility, so it coincides with Implicit. For the quadratic objective $f(z) = -z^2/2$ used in Section~4.1, both give $\hat{g}_{\mu_k} = -r_k(Z)\,Z$, with expectation $-\pi_k \mu_k$.
+
+\subsection*{Summary Comparison of ReMix Estimators}
+Table~\ref{tab:comparison} summarizes the sampling schemes, computational costs, required distribution operations, and exact-posterior behavior with STL across all four ReMix estimators (for $K$ diagonal Gaussians in $d$ dimensions).
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Property} & \textbf{ScoreFunction} & \textbf{Stratified} & \textbf{Implicit} & \textbf{PostStratified} \\
+\midrule
+Sampled points & $Z \sim q_\theta$ & $Z_k \sim q_k, \;\forall k$ & $Z \sim q_\theta$ & $Z \sim q_\theta$ \\
+Evaluations ($f_\theta / \nabla_z f_\theta$) & $1 \,/\, 0$ & $K \,/\, K$ & $1 \,/\, 1$ & $1 \,/\, 1$ \\
+Logit $\alpha_j$ sampling term & $(f - b)(r_j - \pi_j)$ & $\pi_j(f_j - \bar{f})$ & $-u^\top \partial_{\alpha_j} S$ & $f(r_j - \pi_j)$ \\
+Component $\eta$ sampling term & $(f - b) r_k \partial_\eta \log q_k$ & $\pi_k h_k^\top v_k(\epsilon_k)$ & $-u^\top \partial_\eta S$ & $r_k h^\top v_k(e_k)$ \\
+Arithmetic cost (ELBO) & $\mathcal{O}(Kd)$ & $\mathcal{O}(K^2 d)$ & $\mathcal{O}(Kd^2)$ & $\mathcal{O}(Kd)$ \\
+Required ops on $q_k$ & $\log q_k$ & \texttt{rsample} & $\log q_k$, CDF & $\log q_k$, $T_k^{-1}$ \\
+Exact posterior w/ STL & $(L - b)s_\lambda$ & $0$ & $0$ & $L(r_j - \pi_j)$ for $\alpha_j$; $0$ for $\eta$ \\
+\bottomrule
+\end{tabular}
+\caption{One unbiased gradient update across the four ReMix estimators. Here $h = \nabla_z f_\theta(Z)$, $s_\lambda = \partial_\lambda \log q_\theta(Z)$, and $(D_z S_\theta(Z))^\top u = h$ for Implicit reparameterization.}
+\label{tab:comparison}
+\end{table}
 
 \section*{4. Benchmarks and Empirical Results}
-We evaluated ReMix on optimization tasks starting from flat priors $(0.5, 0.5)$ toward target weights $(0.2, 0.8)$ across 300 iterations:
 
-\noindent
-\begin{minipage}[c]{0.48\textwidth}
-    \centering
-    \footnotesize % Чуть уменьшаем шрифт, чтобы таблица точно не вылезала за границы
-    \begin{tabular}{@{}lcc@{}}
-        \toprule
-        \textbf{Mixture Type} & \textbf{KL Divergence} & \textbf{Learned Weights} \\
-        \midrule
-        Gaussian & $0.2001 \rightarrow 0.0000$ & $[0.193, 0.807]$ \\
-        Laplace & $0.1624 \rightarrow 0.0003$ & $[0.188, 0.812]$ \\
-        Mixed Family & $0.1755 \rightarrow 0.0001$ & $[0.192, 0.808]$ \\
-        \bottomrule
-    \end{tabular}
-\end{minipage}%
-\hspace{0.05\textwidth}
-\begin{minipage}[c]{0.5\textwidth}
-    \centering
-    \includegraphics[width=\linewidth]{KL diver.jpg}
-\end{minipage}
+We report two experiments: (1) gradient variance at fixed mixture parameters, and (2) demo benchmarks comparing the four ReMix estimators against native PyTorch baselines.
 
-\section*{5. Get Started with ReMix Today}
-Whether you are tackling uncertainty estimation or complex generative modeling, ReMix brings order to mixture distributions. Simply install the \href{https://pypi.org/project/remix-vi/1.0.0/}{\texttt{remix-vi}} library (\texttt{pip install remix-vi}) and join the discussion on making probabilistic deep learning smoother!
+\subsection*{4.1 Gradient Variance at Fixed Parameters}
+Because optimization trajectories visit different parameter values on every run, comparing final weights alone cannot isolate intrinsic estimator variance. To measure variance directly, we evaluated all four estimators at \textbf{fixed} parameters on two unit-variance Gaussians with means $\mu_1 = -1.5$ and $\mu_2 = 0.5$ under the quadratic objective $f(z) = -z^2 / 2$, where the exact analytical gradients are $\partial_{\alpha_2}\mathcal{J} = \pi_2(1 - \pi_2)$ and $\partial_{\mu_2}\mathcal{J} = -\pi_2 / 2$.
 
-\hypertarget{sec:references}{}
-\section*{References}
+We tested a \textbf{balanced} mixture ($\pi_2 = 0.5$) and an \textbf{imbalanced} mixture ($\pi_2 = 0.05$) at a matched budget of 16 objective evaluations per estimate (\texttt{Stratified} draws 8 samples per component, while the three mixture-sampling estimators share the same 16 draws). Table~\ref{tab:fixed_variance} reports the empirical gradient variances pooled across three seeds ($3 \times 1{,}024 = 3{,}072$ estimates).
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\multirow{2}{*}{\textbf{Estimator}} & \multicolumn{2}{c}{\textbf{Balanced Mixture ($\pi_2 = 0.5$)}} & \multicolumn{2}{c}{\textbf{Imbalanced Mixture ($\pi_2 = 0.05$)}} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5}
+ & \textbf{Logit $\alpha_2$} & \textbf{Mean $\mu_2$} & \textbf{Logit $\alpha_2$} & \textbf{Mean $\mu_2$} \\
+\midrule
+ScoreFunction ($b=0$) & $43.91$ & $134.18$ & $3.27$ & $16.33$ \\
+Stratified ($8 \times 2$) & $27.02$ & $30.24$ & $\mathbf{0.98}$ & $\mathbf{0.30}$ \\
+Implicit & $\mathbf{15.98}$ & $\mathbf{29.70}$ & $0.99$ & $2.51$ \\
+PostStratified & $43.91$ & $\mathbf{29.70}$ & $3.27$ & $2.51$ \\
+\bottomrule
+\end{tabular}
+\caption{Empirical gradient variances ($\times 10^3$) at fixed mixture parameters under a matched budget of 16 objective evaluations. All empirical means lie within $0.004$ of the exact analytical gradients.}
+\label{tab:fixed_variance}
+\end{table}
+
+\textbf{Interpretation:} Table~\ref{tab:fixed_variance} highlights three key properties of the estimators:
 \begin{enumerate}
+    \item \textbf{Substantial variance reduction for component means:} All three pathwise methods (\texttt{Stratified}, \texttt{Implicit}, \texttt{PostStratified}) reduce the variance of $\mu_2$ by roughly \textbf{4.4-4.5$\times$} in the balanced setting ($134.18 \rightarrow 29.70\text{-}30.24$) and up to \textbf{54$\times$} in the imbalanced setting ($16.33 \rightarrow 0.30$ for \texttt{Stratified}).
+    \item \textbf{Per-draw mathematical identities:} On each shared batch, \texttt{PostStratified} agrees with \texttt{ScoreFunction} ($b=0$) on the logit gradient ($43.91$ and $3.27$) and agrees with \texttt{Implicit} on the Gaussian mean gradient ($29.70$ and $2.51$) to floating-point precision, matching the identities in Section~3.4.
+    \item \textbf{Balanced vs.\ rare components:} At balanced weights ($\pi_2 = 0.5$), \texttt{Implicit} achieves the lowest logit variance ($15.98$). When the second component is rare ($\pi_2 = 0.05$), 16 independent mixture draws miss it completely with probability $0.95^{16} \approx 44\%$; \texttt{Stratified} samples every component deterministically and achieves more than \textbf{8$\times$ lower variance} on $\mu_2$ ($0.30$ vs.\ $2.51$) than single-sample methods.
+\end{enumerate}
 
-    \item J. Burroni and D. Sheldon.
+\subsection*{4.2 ReMix vs.\ Native PyTorch in the Demo}
+In our interactive demo, we benchmarked all four ReMix estimators against two native PyTorch baselines built on \texttt{MixtureSameFamily}: \textbf{Torch: direct autograd} (differentiating \texttt{MixtureSameFamily.sample()} without score correction) and \textbf{Torch: score correction} (manually adding the REINFORCE score term). Both demo experiments are single runs with a fixed random seed, so small differences between methods should not be over-interpreted.
+
+\begin{enumerate}
+    \item \textbf{Two-Mode Gaussian Weight Recovery:} Starting from uniform logits $(0.5, 0.5)$ on $\mathcal{N}(-1.5, 1)$ and $\mathcal{N}(1.5, 1)$ toward a target weight of $80\%$ on the right mode (100 Adam steps, \texttt{lr=0.035}, 32 objective evaluations per step), \texttt{Torch: direct autograd} never converges: its weight wanders between roughly $44\%$ and $61\%$ and ends at $52.9\%$ ($27.11\text{ pp}$ error). All four ReMix estimators recover the target weight within $0.61\text{-}0.73\text{ pp}$ (Table~\ref{tab:two_gaussians}, Figure~\ref{fig:demo_two_gaussians}).
+\end{enumerate}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{Method (32 evaluations / step)} & \textbf{Final Right-Component Weight} & \textbf{Absolute Error} \\
+\midrule
+Torch: direct autograd & $52.9\%$ & $27.11\text{ pp}$ \\
+Torch: score correction & $78.8\%$ & $1.23\text{ pp}$ \\
+ScoreFunction (\texttt{n\_samples=32}) & $79.3\%$ & $0.69\text{ pp}$ \\
+Stratified (\texttt{n\_samples=16}) & $79.3\%$ & $0.73\text{ pp}$ \\
+Implicit (\texttt{n\_samples=32}) & $\mathbf{79.4\%}$ & $\mathbf{0.61\text{ pp}}$ \\
+PostStratified (\texttt{n\_samples=32}) & $79.3\%$ & $0.69\text{ pp}$ \\
+\bottomrule
+\end{tabular}
+\caption{Recovered right-component weight (target $80.0\%$) after 100 Adam steps on the two-Gaussian sensor benchmark.}
+\label{tab:two_gaussians}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{demo_two_gaussians.png}
+    \caption{Optimization trajectories of the right-component weight (left) and fitted mixture densities (right) compared against native PyTorch baselines. Only direct autograd fails to move toward the target.}
+    \label{fig:demo_two_gaussians}
+\end{figure}
+
+\begin{enumerate}
+    \setcounter{enumi}{1}
+    \item \textbf{Three-Regime Laplace Sensor with a Rare Mode:} Next, we modeled a sensor with three Laplace regimes-normal operation ($63\%$ at $\mu_1 = -2.8$), heavy load ($28\%$ at $\mu_2 = 0.6$), and rare spikes ($9\%$ at $\mu_3 = 3.8$)-and jointly optimized all nine parameters (weights, centers, and scales) starting from only $3\%$ mass on the rare mode (150 Adam steps, \texttt{lr=0.025}, 24 objective evaluations per step). At initialization, 24 independent mixture draws have a $0.97^{24} \approx 48\%$ chance of missing the rare right component altogether. Table~\ref{tab:rare_mode} reports the root-mean-square error (RMSE) of 100 gradient estimates for the rare right component's center $\mu_3$ against the exact grid-integrated KL derivative at initialization.
+\end{enumerate}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lc@{}}
+\toprule
+\textbf{Method (24 evaluations / step)} & \textbf{Initial Gradient RMSE for Rare Center $\mu_3$} \\
+\midrule
+Torch: direct autograd & $0.0389$ \\
+Torch: score correction & $\mathbf{0.0218}$ \\
+ScoreFunction (\texttt{n\_samples=24}) & $0.0253$ \\
+Stratified (\texttt{n\_samples=8}) & $0.0252$ \\
+Implicit (\texttt{n\_samples=24}) & $0.0250$ \\
+PostStratified (\texttt{n\_samples=24}) & $0.0250$ \\
+\bottomrule
+\end{tabular}
+\caption{Gradient RMSE with respect to the rare right-component center $\mu_3$ across 100 Monte Carlo estimates at initialization on the three-regime Laplace benchmark.}
+\label{tab:rare_mode}
+\end{table}
+
+\textbf{Interpretation:} For the center $\mu_3$ alone, all methods that include the score correction (the two Torch-corrected and the four ReMix estimators) land in a narrow band of $0.022\text{-}0.025$, and the score-corrected Torch baseline is nominally the best, so this single-parameter RMSE does not show a ReMix advantage. Direct autograd is worst ($0.0389$), but the larger difference appears in the full fit (Figure~\ref{fig:demo_rare_mode}): because direct autograd carries no useful gradient for the mixture weights, its grid KL stays above $0.3$ and its density near the rare spike barely moves from the starting curve, while every other method drives the KL down to about $0.003\text{-}0.013$ and approaches the reference peak.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{demo_rare_mode.png}
+    \caption{Log-scale grid KL convergence over 150 Adam steps (left) and recovered density around the rare $9\%$ sensor spike (right).}
+    \label{fig:demo_rare_mode}
+\end{figure}
+
+\section*{5. Which Estimator Should You Choose?}
+
+The choice depends on the cost of drawing from every component, the distribution operations available, and which parameter gradients need low variance:
+\begin{itemize}
+    \item \textbf{ScoreFunction} needs only the mixture log-density and one objective evaluation per draw (no slope). In our benchmark it had the highest variance for the component mean.
+    \item \textbf{Stratified} samples every component, so it needs $K$ objective and slope evaluations, and the component samplers must be reparameterizable. It had the lowest mean variance when the second component was rare ($\pi_2 = 0.05$).
+    \item \textbf{Implicit} needs differentiable component CDFs; it had the lowest logit variance at balanced weights.
+    \item \textbf{PostStratified} needs one objective and slope evaluation per draw, plus responsibilities and inverse component maps. Its logit estimate coincides with ScoreFunction ($b=0$) and its Gaussian-mean estimate with Implicit on the same draw; its variance is at most that of the unconditioned estimator.
+\end{itemize}
+
+\section*{6. Get Started with ReMix}
+
+ReMix lets you swap gradient estimators without rewriting your training loop. Install the package from PyPI:
+\begin{codeblock}
+pip install remix-vi
+\end{codeblock}
+Source code, benchmark scripts and the demo notebook are in our repository: \href{https://github.com/intsystems/remix}{\texttt{https://github.com/intsystems/remix}}.
+
+\renewcommand{\refname}{References}
+\begin{thebibliography}{9}
+
+    \bibitem{burroni2026}
+    J.~Burroni and D.~Sheldon.
     Gradient estimation for mixture variational inference.
     \emph{Journal of Machine Learning Research},
-    27(191):1--34, 2026.\\
+    27(191):1-34, 2026.
     \href{https://www.jmlr.org/papers/v27/25-2560.html}
     {https://www.jmlr.org/papers/v27/25-2560.html}
 
-    \item G. Roeder, Y. Wu, and D. K. Duvenaud.
+    \bibitem{roeder2017}
+    G.~Roeder, Y.~Wu, and D.~K. Duvenaud.
     Sticking the landing: Simple, lower-variance gradient
     estimators for variational inference.
     \emph{Advances in Neural Information Processing Systems},
@@ -137,20 +367,30 @@ Whether you are tackling uncertainty estimation or complex generative modeling, 
     \href{https://arxiv.org/abs/1703.09194}
     {https://arxiv.org/abs/1703.09194}
 
-    \item S. Mohamed, M. Rosca, M. Figurnov, and A. Mnih.
-    Monte Carlo gradient estimation in machine learning.
-    \emph{Journal of Machine Learning Research},
-    21(132):1--62, 2020.
-    \href{https://arxiv.org/abs/1906.10652}
-    {https://arxiv.org/abs/1906.10652}
+    \bibitem{ranganath2014}
+    R.~Ranganath, S.~Gerrish, and D.~M. Blei.
+    Black box variational inference.
+    \emph{Proceedings of the Seventeenth International Conference on Artificial Intelligence and Statistics (AISTATS)},
+    PMLR 33:814-822, 2014.
+    \href{https://proceedings.mlr.press/v33/ranganath14.html}
+    {https://proceedings.mlr.press/v33/ranganath14.html}
 
-    \item M. Figurnov, S. Mohamed, and A. Mnih.
+    \bibitem{figurnov2018}
+    M.~Figurnov, S.~Mohamed, and A.~Mnih.
     Implicit reparameterization gradients.
     \emph{Advances in Neural Information Processing Systems},
-    31, 2018. \\
+    31, 2018.
     \href{https://arxiv.org/abs/1805.08498}
     {https://arxiv.org/abs/1805.08498}
 
-\end{enumerate}
+    \bibitem{morningstar2021}
+    W.~Morningstar, S.~Vikram, C.~Ham, A.~Gallagher, and J.~Dillon.
+    Automatic differentiation variational inference with mixtures.
+    \emph{Proceedings of the 24th International Conference on Artificial Intelligence and Statistics (AISTATS)},
+    PMLR 130:3250-3258, 2021.
+    \href{https://proceedings.mlr.press/v130/morningstar21b.html}
+    {https://proceedings.mlr.press/v130/morningstar21b.html}
+
+\end{thebibliography}
 
 \end{document}
