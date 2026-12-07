@@ -8,9 +8,8 @@ from .distributions import Mixture
  
  
 class ELBOObjective:
-    """Compute ``log_joint(z) - log_q(z)``, optionally detaching q for STL.
-
-    The log-joint and mixture log-probability must have identical shapes.
+    """Compute ``log_joint(z) - log_q(z)``, optionally detaching q's parameters
+    for STL.
     """
 
     def __init__(self, log_joint: Callable[[Tensor], Tensor], stl: bool = False):

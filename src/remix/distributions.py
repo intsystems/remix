@@ -12,8 +12,11 @@ from torch.distributions import Categorical, Distribution
 def _detach_distribution(distribution: Distribution) -> Distribution:
     """Copy a distribution with stored tensors and nested distributions detached.
 
-    ``arg_constraints`` describes parameter validation, not a complete
-    constructor schema, so it cannot reliably reconstruct every distribution.
+    ``arg_constraints`` describes validation requirements, not a complete
+    constructor schema or storage layout. For example, ``LogNormal.loc`` and
+    ``.scale`` are properties backed by ``base_dist``; they are not stored on
+    the ``LogNormal`` instance itself. Reconstructing from constrained argument
+    names can therefore miss the actual parameter tensors.
     """
     detached = copy.copy(distribution)
     for name, value in vars(distribution).items():
@@ -46,6 +49,7 @@ class Mixture:
  
     def sample(self, sample_shape: tuple) -> Tensor:
         sample_shape = torch.Size(sample_shape)
+        # Flatten sample dimensions so the component labels can index one axis.
         count = sample_shape.numel()
  
  
@@ -63,13 +67,8 @@ class Mixture:
  
  
     def log_prob(self, z: Tensor) -> Tensor:
+        # Log-sum-exp marginalizes components without summing tiny densities directly.
         return torch.logsumexp(self._log_joint(z), dim=-1)
-
-    def detach(self) -> "Mixture":
-        return Mixture(
-            self.logits.detach(),
-            [_detach_distribution(component) for component in self.components],
-        )
 
     def responsibilities(self, z: Tensor) -> Tensor:
         """Return posterior component probabilities for each sample."""
@@ -84,6 +83,6 @@ class Mixture:
         """
         return Mixture(
             self.logits.detach(),
-            [detach_distribution(c) for c in self.components],
+            [_detach_distribution(component) for component in self.components],
         )
  
