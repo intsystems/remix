@@ -50,4 +50,43 @@ The latter two currently require scalar-event components with differentiable
 CDFs; `PostStratified` also requires differentiable inverse CDFs. `Stratified`
 requires each component to support `rsample()`.
 
-See the [API documentation](https://github.com/intsystems/remix/blob/master/docs/source/index.md).
+## Repository structure
+
+```text
+.
+├── .github/workflows/         # Continuous integration and documentation workflows
+├── blogpost/                 # Blog post sources and figures
+├── docs/                      # MkDocs configuration and API documentation
+├── examples/
+│   ├── benchmark.py           # Fit three mixtures; compare plain and STL estimates
+│   ├── demo.ipynb             # Interactive library demonstration
+│   ├── estimator_variance.py  # Compare gradient-estimator means and variances
+│   └── fit_mixture_density.py # Fit and plot densities with several estimators
+├── paper/                     # Research paper sources and figures
+├── slides/                    # Presentation sources
+├── src/
+│   ├── remix/                 # Library implementation
+│   │   ├── distributions.py   # Mixture distribution
+│   │   ├── estimators.py      # Monte Carlo gradient estimators
+│   │   └── objectives.py      # ELBO objective
+│   ├── badge_generator.py
+│   └── requirements.txt
+├── tests/                     # Automated tests
+├── architecture.md            # Design notes
+├── LICENSE
+├── pyproject.toml             # Packaging and build configuration
+└── README.md
+```
+
+`examples/benchmark.py` is a runnable demonstration, not a runtime benchmark.
+It fits the weights of Normal, Laplace, and mixed Normal/Laplace mixtures with
+the score-function estimator, both with and without STL. For each run it prints
+the estimated KL divergence before and after fitting, the learned weights, and
+the standard deviation of repeated gradient estimates at the fitted weights.
+Run it from the repository root after installing the project dependencies:
+
+```bash
+python examples/benchmark.py
+```
+
+See the [API documentation](https://intsystems.github.io/remix/).

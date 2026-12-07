@@ -15,41 +15,17 @@ python -m pip install remix-vi
 For an editable install while developing from the repository root:
 
 ```bash
-python -m pip install -e ./src
+python -m pip install -e .
 ```
 
-## Repository structure
+## Repository layout and examples
 
-```text
-.
-├── .github/workflows/  # CI and documentation workflows
-├── blogpost/           # Blog post sources and related material
-├── docs/               # MkDocs configuration and documentation sources
-├── examples/           # Runnable usage examples
-├── paper/              # Research paper sources and bibliography
-├── slides/             # Presentation sources and PDFs
-├── src/
-│   ├── remix/          # Library package
-│   ├── requirements.txt
-│   └── setup.py        # Distribution metadata and package dependencies
-├── tests/              # Automated tests
-├── architecture.md     # Design notes
-├── README.md           # Project overview and quick start
-└── LICENSE
-```
+The [README's repository structure](https://github.com/intsystems/remix#repository-structure)
+describes the project directories and the purpose of each example script.
+In particular, `examples/benchmark.py` compares score-function estimates with
+and without STL on Normal, Laplace, and mixed Normal/Laplace mixtures. It
+reports estimated KL divergence, learned mixture weights, and gradient
+variability; it measures estimator behavior, not execution speed.
 
-The Python package lives in `src/remix/`: `distributions.py` implements
-mixtures, `objectives.py` defines the ELBO objective, and `estimators.py`
-contains gradient estimators.
-
-`examples/benchmark.py` is a runnable demonstration, not a benchmark suite. It
-fits mixture weights for Normal, Laplace, and mixed Normal/Laplace distributions
-and reports estimated KL divergence before and after training. It uses `tqdm`
-for its progress bar; install it with `python -m pip install tqdm` before
-running the example:
-
-```bash
-python examples/benchmark.py
-```
-
-See the [API reference](autodoc/train.md) for the documented public classes.
+See the API pages for [distributions](api/distributions.md),
+[objectives](api/objectives.md), and [estimators](api/estimators.md).

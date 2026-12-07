@@ -1,3 +1,11 @@
+"""Compare score-function training with and without STL on three mixtures.
+
+This demonstration fits Normal, Laplace, and mixed Normal/Laplace mixtures.
+It prints estimated KL divergence, learned weights, and gradient variability;
+it measures estimator behavior rather than execution speed.
+Run it from the repository root with ``python examples/benchmark.py``.
+"""
+
 import torch
 from torch.distributions import Laplace, Normal
  
