@@ -1,28 +1,60 @@
 \section{Problem Setup}
-Consider $K$ continuous component densities $q_k(z;\phi_k)$ on
-$\mathbb R^d$, with component parameters $\phi_k$. Let $\alpha$ be a vector
-of $K$ logits, $\pi=\operatorname{softmax}(\alpha)$ their mixture weights,
-and $\theta=(\alpha,\phi_1,\ldots,\phi_K)$. To sample a point $Z$, draw a
-component label $C$ and then draw from its density. Writing $q_k$ for
-$q_k(\,\cdot\,;\phi_k)$ gives
+\label{sec:setup}
+Bold symbols denote vectors and matrices. Let $K$ be the number of
+components and $d$ the dimension of a draw. For
+$k=1,\ldots,K$, component $k$ has density $q_k(\bm{z};\bm{\phi}_k)$ on
+$\mathbb R^d$ and parameter vector $\bm{\phi}_k$. For example, a scalar
+Gaussian has a mean and a scale.
+The mixture stores an unconstrained weight parameter $\alpha_k$, called a
+logit, for each component. The component probabilities are
+$\pi_k=\exp(\alpha_k)/\sum_{l=1}^K\exp(\alpha_l)$. Write $\bm{\alpha}$ for
+the vector of logits and $\bm{\theta}=(\bm{\alpha},\bm{\phi}_1,\ldots,\bm{\phi}_K)$
+for the full parameter vector. A mixture draw consists of a component index
+$C$ and a point $\bm{Z}$ from that component. Writing $q_k$ for
+$q_k(\,\cdot\,;\bm{\phi}_k)$,
 \begin{equation}
- C\sim\operatorname{Categorical}(\pi),\qquad
- Z\mid C=k\sim q_k,\qquad
- q_\theta(z)=\sum_{k=1}^K\pi_k q_k(z).
+ \Pr(C=k)=\pi_k,\qquad
+ \bm{Z}\mid C=k\sim q_k,\qquad
+ q_{\bm{\theta}}(\bm{z})=\sum_{k=1}^K\pi_k q_k(\bm{z}).
  \label{eq:mixture}
 \end{equation}
-Given the point $z$, its \emph{responsibility}
-$r_k(z)=\pi_k q_k(z)/q_\theta(z)$ is the conditional probability that $C=k$.
-When component $k$ is reparameterizable, we can generate its draw as
-$Z_k=T_k(\varepsilon_k;\phi_k)$ from noise $\varepsilon_k$ whose law is
-independent of $\theta$.
 
-Assume common fixed support and that we may differentiate under the
-expectations below. For a scalar objective $f_\theta(z)$, we seek an unbiased
-estimate of
+Let $f_{\bm{\theta}}(\bm{z})$ be the scalar objective value at a point
+$\bm{z}$. We maximize its expected value over the mixture. The expectation
+can be written by averaging over the draw $\bm{Z}$ or by first conditioning
+on the component.
 \begin{equation}
- \nabla_\theta \mathcal J(\theta),\qquad
- \mathcal J(\theta)=\mathbb E_{Z\sim q_\theta}[f_\theta(Z)]
-       =\sum_{k=1}^K\pi_k\,\mathbb E_{Z_k\sim q_k}[f_\theta(Z_k)].
+ \mathcal J(\bm{\theta})=\mathbb E_{\bm{Z}\sim q_{\bm{\theta}}}[f_{\bm{\theta}}(\bm{Z})]
+       =\sum_{k=1}^K\pi_k\,\mathbb E_{\bm{Z}\sim q_k}[f_{\bm{\theta}}(\bm{Z})].
  \label{eq:objective}
 \end{equation}
+We use $\lambda$ for one scalar coordinate of $\bm{\theta}$, such as a logit
+$\alpha_j$ or the mean of a component. The goal of a gradient estimator is
+to approximate $\partial_\lambda\mathcal J$ from sampled points. The
+parameter affects the expectation through the distribution of $\bm{Z}$ and
+any explicit dependence of $f_{\bm{\theta}}(\bm{z})$ on $\lambda$. We write
+$\partial_\lambda f_{\bm{\theta}}(\bm{z})$ for the derivative at a fixed point
+and $\nabla_{\bm{z}} f_{\bm{\theta}}(\bm{z})$ for the gradient with respect to
+the point itself.
+We assume fixed support and that differentiation under the expectations is
+valid.
+
+In variational inference, let $p(\bm{x},\bm{z})$ be a fixed joint density for
+observed data $\bm{x}$ and an unobserved variable $\bm{z}$. The marginal
+density $p(\bm{x})=\int p(\bm{x},\bm{z})\,d\bm{z}$ is the evidence, and
+$p(\bm{z}\mid\bm{x})=p(\bm{x},\bm{z})/p(\bm{x})$ is the posterior density of
+$\bm{z}$ given $\bm{x}$. To fit $q_{\bm{\theta}}$ to this posterior, use
+$f_{\bm{\theta}}(\bm{z})=\log p(\bm{x},\bm{z})-\log q_{\bm{\theta}}(\bm{z})$.
+Its expectation is the evidence lower bound (ELBO), since
+\begin{equation}
+ \mathcal J(\bm{\theta})=\log p(\bm{x})-
+   \underbrace{\mathbb E_{\bm{Z}\sim q_{\bm{\theta}}}
+   \left[\log\frac{q_{\bm{\theta}}(\bm{Z})}{p(\bm{Z}\mid\bm{x})}\right]}_{D_{\mathrm{KL}}(q_{\bm{\theta}}\,\|\,p(\cdot\mid\bm{x}))}.
+ \label{eq:elbo}
+\end{equation}
+The expectation subtracted in Eq.~\eqref{eq:elbo} is the nonnegative
+Kullback--Leibler divergence. Maximizing the ELBO therefore minimizes
+the divergence from the fitted mixture to the posterior. To fit a known
+target density $p_\star$, substitute $\log p_\star(\bm{z})$ for
+$\log p(\bm{x},\bm{z})$. The resulting objective is
+$-D_{\mathrm{KL}}(q_{\bm{\theta}}\,\|\,p_\star)$.

@@ -1,50 +1,40 @@
 \section{The ReMix Library}
 \label{sec:library}
-ReMix\footnote{\url{https://github.com/intsystems/remix}} represents an
-unbatched mixture with a vector of logits and PyTorch components that share
-an event shape and base measure. The user supplies the model log density to
-\texttt{ELBOObjective}. A call to \texttt{estimate(q, objective)} returns
-an \texttt{EstimateResult} with a detached \texttt{value} for logging and
-a scalar \texttt{surrogate\_loss} whose gradient is the negative of the
-estimated ascent direction (Fig.~\ref{fig:training-step}).
+ReMix\footnote{\url{https://github.com/intsystems/remix}} represents one
+mixture with a vector of logits and PyTorch component distributions. All
+components produce draws of the same shape. \texttt{ELBOObjective} takes a
+function that returns the model log density for each evaluated point and
+computes the integrand in Eq.~\eqref{eq:elbo}. The call
+\texttt{estimate(q, objective)} takes the current mixture \texttt{q} and
+returns an \texttt{EstimateResult}. Its \texttt{value} is the estimated
+objective for logging. A backward pass on \texttt{surrogate\_loss} gives
+the negative estimated objective gradient. The optimizer minimizes that
+loss to implement ascent on the objective.
 
-\begin{figure}[htbp]
- \centering
- \input{figures/training-step}
- \caption{One training step. The loop sends the returned loss to PyTorch's
- backward pass and reads the objective estimate from the same result.}
- \label{fig:training-step}
-\end{figure}
-
-The estimator determines which samples reach the objective
-(Fig.~\ref{fig:estimator-calls}). \texttt{ScoreFunction(n\_samples=$n$)}
-draws $n$ mixture points. \texttt{Stratified(n\_samples=$n$)} draws $n$
-points from each of the $K$ components and weights the $K$ sample means.
-Both call \texttt{ELBOObjective.evaluate} on a batch of points. With
-\texttt{stl=True}, the objective evaluates the mixture log density with
-detached distribution parameters so gradients still flow through its input.
-The \texttt{Implicit} implementation evaluated in Section~\ref{sec:experiments}
-requires scalar continuous components with differentiable CDFs.
-Section~\ref{sec:methods} explains how conditional CDFs extend the method to
+With \texttt{stl=True}, the objective holds the mixture parameters fixed
+inside its log-density calculation and keeps the derivative through the
+evaluated point. This implements the STL rule in
+Section~\ref{sec:comparison}. In the implementation used in the experiments,
+\texttt{Implicit} and \texttt{PostStratified} require scalar continuous
+components with the differentiable sampler \texttt{rsample}. \texttt{Implicit}
+differentiates the component CDFs. \texttt{PostStratified} evaluates those
+CDFs and differentiates the component quantiles at fixed percentiles.
+Section~\ref{sec:implicit-estimator} derives the implicit estimator for
 factorized vector components.
 
-\begin{figure}[htbp]
- \centering
- \input{figures/estimator-calls}
- \caption{Sampling and objective calls inside \texttt{estimate}.
- The two branches show \texttt{ScoreFunction} and \texttt{Stratified}. Both use the same
- objective to evaluate $\log p(x,z)-\log q_\theta(z)$.}
- \label{fig:estimator-calls}
-\end{figure}
+\texttt{ScoreFunction} draws \texttt{n\_samples} points from the mixture,
+as do \texttt{Implicit} and \texttt{PostStratified}. \texttt{Stratified}
+draws this many points per component (Fig.~\ref{fig:estimator-calls}).
 
 \noindent\begin{minipage}{\linewidth}
-Listing~\ref{lst:remix-training} fits the weights of two Gaussian components
-to a target mixture with weights $0.2$ and $0.8$. Using the target's log
-density as the model makes the ELBO the negative Kullback--Leibler divergence
-from the fitted mixture to the target. Either estimator in the listing
-evaluates 32 points per update.
+Listing~\ref{lst:remix-training} learns the weights of two fixed Gaussian
+components using a target with weights $0.2$ and $0.8$. Passing the
+target log density to \texttt{ELBOObjective} sets up the density-fitting
+objective from Section~\ref{sec:setup}. Each iteration clears the previous
+gradients, computes a new estimate, and updates the logits. The two estimator
+settings spend the same budget.
 
-\begin{lstlisting}[style=remixpython,caption={Fitting mixture weights at a matched sampling budget.},label={lst:remix-training}]
+\begin{lstlisting}[style=remixpython,caption={Fitting the weights of two Gaussian components with 32 objective evaluations per update.},label={lst:remix-training}]
 import torch
 from torch.distributions import Normal
 from remix import ELBOObjective, Mixture, ScoreFunction, Stratified
@@ -56,11 +46,22 @@ objective = ELBOObjective(target.log_prob, stl=True)
 estimator = Stratified(n_samples=16)  # or ScoreFunction(n_samples=32)
 optimizer = torch.optim.Adam([logits], lr=0.05)
 
-for step in range(300):
+for _ in range(300):
     optimizer.zero_grad()
     result = estimator.estimate(Mixture(logits, components), objective)
     result.surrogate_loss.backward()
     optimizer.step()
-print(result.value.item(), logits.detach().softmax(dim=-1))
+print(logits.detach().softmax(dim=-1))
 \end{lstlisting}
 \end{minipage}\par
+
+\begin{figure}[htbp]
+ \centering
+ \input{figures/estimator-calls}
+ \caption{Sampling and objective calls inside \texttt{estimate}.
+ \texttt{ScoreFunction} draws $n$ mixture points. \texttt{Stratified}
+ draws $n$ points from each component using \texttt{rsample}.
+ After either branch, the shared \texttt{evaluate} call evaluates the
+ ELBO integrand at the selected points.}
+ \label{fig:estimator-calls}
+\end{figure}

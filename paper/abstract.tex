@@ -1,7 +1,7 @@
-Fitting a mixture distribution requires gradients for the component weights
-and for the parameters of each component. We present ReMix, a PyTorch library
-with a common training interface for four unbiased gradient estimators. We
-compare their sampling schemes and computational requirements and measure the
-variance of their estimates at the same number of objective evaluations per
-update. The estimator with the lowest observed variance depends on the mixture
-weights and on which parameter is being updated.
+ReMix is a PyTorch library for learning the weights and component parameters
+of finite mixtures. It provides a common interface for four unbiased
+estimators of the gradient of an objective averaged over the mixture. We
+derive the estimators in a common notation, compare their requirements, and
+study density fitting and gradient variance at matched numbers of objective
+evaluations. The estimator with the lowest observed variance depends on the
+mixture weights and on which gradient coordinate is measured.

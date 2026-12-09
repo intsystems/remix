@@ -1,24 +1,17 @@
 \section{Introduction}
-Fitting a finite mixture requires learning where its components place mass
-and how often each is sampled. Differentiating a Gaussian draw with respect
-to its mean accounts for the first effect. Learning its weight also requires
-accounting for the categorical choice that produced the draw. ReMix lets a
-PyTorch user change how both derivatives are estimated within one training loop.
+A mixture combines several distributions, called components, in one model.
+It can represent several regions of high probability. The weights determine
+how often each component is chosen, and the component parameters shape the
+points it produces. When we fit a mixture by optimizing an average over its draws,
+changing the mixture changes the distribution of those draws. ReMix provides
+a common PyTorch interface for four ways to estimate the resulting gradient.
 
-Stratification handles the categorical choice by evaluating every component
-\citep{morningstar2021mixtures}. Implicit reparameterization obtains a
-derivative of a single mixture draw from its distribution function
-\citep{figurnov2018implicit}. \citet{burroni2026mixture} relate these methods
-to post-stratification, which averages component derivatives at one sampled
-point.
-
-\paragraph*{Contributions.}\leavevmode
+\subsection*{Contributions}
 \begin{itemize}
   \renewcommand{\labelitemi}{\textbullet}
-  \item We compare four estimators in Table~\ref{tab:estimators} by sampling budget,
-    weight and component gradients, variance, and required distribution operations.
-  \item A two-Gaussian example identifies which updates coincide on the same draw
-    and compares their variance at a matched evaluation budget.
-  \item We provide a common PyTorch interface and show how to exchange its
-    score-function and stratified estimators at a fixed number of objective evaluations.
+  \item We derive four estimators and compare their sampling costs,
+    distribution requirements, and gradient formulas.
+  \item We identify which estimates coincide when the methods share a draw.
+  \item We show how to use the shared training interface and compare density
+    fits and gradient variance at matched evaluation budgets.
 \end{itemize}

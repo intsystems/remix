@@ -1,98 +1,160 @@
 \section{Gradient Estimators}
 \label{sec:methods}
-Consider one scalar parameter $\lambda$, either a mixture logit or a coordinate
-of a component parameter. We write $\widehat g_\lambda$ for an estimate of
-$\partial_\lambda\mathcal J$ in Eq.~\eqref{eq:objective}.
-The derivative $\partial_\lambda f_\theta(z)$ holds the sample point fixed.
-If the point moves as $\lambda$ changes, its contribution to the objective
-also depends on the slope $\nabla_z f_\theta(z)$.
+Let $\widehat g_\lambda$ denote an estimate of $\partial_\lambda\mathcal J$.
+A training step draws samples at the current parameters, combines the
+coordinate estimates into a vector $\widehat{\bm{g}}$, and passes this vector
+to an optimizer. For example, gradient ascent with step size $\gamma$
+updates $\bm{\theta}$ to $\bm{\theta}+\gamma\widehat{\bm{g}}$. Each estimate
+below has expectation $\partial_\lambda\mathcal J$. A batch averages
+independent copies of the estimate.
 
-\paragraph*{Score-function.}
-Draw $Z\sim q_\theta$ and hold it fixed. Differentiating the density in the
-expectation gives $\partial_\lambda q_\theta(z)
-=q_\theta(z)\,\partial_\lambda\log q_\theta(z)$. The score therefore measures
-the relative change in density at the sampled point~\citep{ranganath2014bbvi}.
-With a constant baseline $b$, the estimate is
+\subsection{Score function}
+The mixture score for parameter $\lambda$ is the derivative
+$s_\lambda(\bm{z})=\partial_\lambda\log q_{\bm{\theta}}(\bm{z})$ at a fixed point.
+Since $\partial_\lambda q_{\bm{\theta}}(\bm{z})=q_{\bm{\theta}}(\bm{z})s_\lambda(\bm{z})$,
+differentiating Eq.~\eqref{eq:objective} gives the expectation of
+$\partial_\lambda f_{\bm{\theta}}(\bm{Z})+f_{\bm{\theta}}(\bm{Z})s_\lambda(\bm{Z})$.
+The score has mean zero because the integral of $q_{\bm{\theta}}$ is constant.
+Subtracting a constant baseline $b$ from the objective value inside the
+score term preserves its expectation. On a mixture draw $\bm{Z}$ the
+resulting estimate is~\citep{ranganath2014bbvi}
 \begin{equation}
  \widehat g_\lambda
- = \partial_\lambda f_\theta(Z)
-   + \bigl(f_\theta(Z)-b\bigr)\,\partial_\lambda\log q_\theta(Z).
+ = \partial_\lambda f_{\bm{\theta}}(\bm{Z})
+   + \bigl(f_{\bm{\theta}}(\bm{Z})-b\bigr)s_\lambda(\bm{Z}).
  \label{eq:score}
 \end{equation}
-The score has mean zero, so $b$ can center the sampled objective values
-while preserving the expected gradient.
+The score term weights the change in log density at the draw by the centered
+objective value.
 
-\paragraph*{Stratified.}
-Use the component sum in Eq.~\eqref{eq:objective} and draw one independent
-$Z_k=T_k(\varepsilon_k;\phi_k)$ per component~\citep{morningstar2021mixtures}. Write
-$v_k(e)=\partial_\lambda T_k(e;\phi_k)$ for the sample derivative at fixed
-noise $e$. Differentiating the weighted sample objective
-$\sum_k\pi_k f_\theta(Z_k)$ gives
+\subsection{Stratification}
+Use the component sum in Eq.~\eqref{eq:objective}. Let $T_k(\bm{e};\bm{\phi}_k)$
+be a differentiable sampler that maps a noise vector $\bm{e}$ to a point from
+component $k$ when the noise is drawn from its fixed base distribution.
+For each component, draw independent noise $\bm{\varepsilon}_k$ and set
+$\bm{Z}_k=T_k(\bm{\varepsilon}_k;\bm{\phi}_k)$. Write
+$\bm{v}_k(\bm{e})=\partial_\lambda T_k(\bm{e};\bm{\phi}_k)$
+for the sample derivative with the noise held fixed. This is the
+reparameterization of a component draw. Differentiating the weighted sample
+objective $\sum_k\pi_k f_{\bm{\theta}}(\bm{Z}_k)$ gives~\citep{morningstar2021mixtures}
 \begin{equation}
  \widehat g_\lambda
  = \sum_{k=1}^K \left[
-     f_\theta(Z_k)\,\partial_\lambda\pi_k
-     + \pi_k\bigl\{\partial_\lambda f_\theta(Z_k)
-          + \nabla_z f_\theta(Z_k)^\top v_k(\varepsilon_k)\bigr\}\right].
+     f_{\bm{\theta}}(\bm{Z}_k)\,\partial_\lambda\pi_k
+     + \pi_k\bigl\{\partial_\lambda f_{\bm{\theta}}(\bm{Z}_k)
+          + \nabla_{\bm{z}} f_{\bm{\theta}}(\bm{Z}_k)^\top \bm{v}_k(\bm{\varepsilon}_k)\bigr\}\right].
  \label{eq:stratified}
 \end{equation}
-The weight term for logit $\alpha_j$ is positive when $f_\theta(Z_j)$ exceeds
-the weighted sample average. The path term uses the objective slope at
-each component's own draw.
+The first term differentiates the mixture weights. The last term follows
+the movement of each component's draw as its sampler changes.
 
-\paragraph*{Implicit reparameterization.}
-For a scalar mixture draw $Z$, its rank $U=F_\theta(Z)$ is the probability
-mass to its left, given by the mixture cumulative distribution function
-(CDF) $F_\theta$. This rank is uniform on $[0,1]$. As $\lambda$ changes,
-follow the point with the same rank~\citep{figurnov2018implicit}.
+\subsection{Implicit reparameterization}
+\label{sec:implicit-estimator}
+For a scalar mixture, write $z$ for a point and $Z$ for a draw. Let $F_k$ be
+the cumulative distribution function (CDF) of component $k$. The mixture CDF
+$F_{\bm{\theta}}(z)=\sum_k\pi_k F_k(z)$ gives the probability that a draw is
+at most $z$, and its derivative in $z$ is the mixture density $q_{\bm{\theta}}(z)$.
 
-Let $v(Z)$ be the derivative of the sample location with respect to
-$\lambda$ along this path. Keeping $F_\theta(Z)=U$ fixed gives
+Draw $Z$ from the mixture as in Eq.~\eqref{eq:mixture} and let
+$U=F_{\bm{\theta}}(Z)$ be its percentile on the unit scale. For $u\in(0,1)$,
+let $z_{\bm{\theta}}(u)$ be the smallest $z$ with $F_{\bm{\theta}}(z)=u$.
+Flat segments of the CDF carry zero probability, so $Z=z_{\bm{\theta}}(U)$
+almost surely and $\Pr(U\le u)=\Pr(Z\le z_{\bm{\theta}}(u))=u$.
+Thus $U$ is uniform and the objective is
+$\mathcal J(\bm{\theta})=\mathbb E_U[f_{\bm{\theta}}(z_{\bm{\theta}}(U))]$.
+The uniform law is independent of $\bm{\theta}$, so differentiation inside
+this expectation holds the percentile fixed.
+
+Let $v(Z)$ be the derivative of $z_{\bm{\theta}}(u)$ with respect to $\lambda$
+at $u=U$. The right-hand side of $F_{\bm{\theta}}(z_{\bm{\theta}}(u))=u$ has
+derivative zero because $u$ is fixed. At $z_{\bm{\theta}}(u)=Z$, the chain rule gives
 \begin{equation*}
- 0 = \partial_\lambda F_\theta(Z) + q_\theta(Z)\,v(Z).
+ \partial_\lambda F_{\bm{\theta}}(Z)+q_{\bm{\theta}}(Z)v(Z)=0.
 \end{equation*}
-The first term measures the change in mass at the old location. The
-second measures the change caused by moving the sample, since the density
-$q_\theta$ is the slope of the CDF. Solve for $v(Z)$ and multiply by the
-objective's slope to get the sampling term in the gradient estimate.
+The first term measures the change in cumulative probability at a fixed
+point. The second compensates for it by moving the point. Solving this
+equation where $q_{\bm{\theta}}(Z)>0$ gives the sample derivative. The chain rule
+then gives the gradient estimate~\citep{figurnov2018implicit}
 \begin{equation}
- v(Z)=-\frac{\partial_\lambda F_\theta(Z)}{q_\theta(Z)},\qquad
+ v(Z)=-\frac{\partial_\lambda F_{\bm{\theta}}(Z)}{q_{\bm{\theta}}(Z)},\qquad
  \widehat g_\lambda
- = \partial_\lambda f_\theta(Z)+\nabla_z f_\theta(Z)^\top v(Z).
+ =\partial_\lambda f_{\bm{\theta}}(Z)+\partial_z f_{\bm{\theta}}(Z)v(Z).
  \label{eq:implicit}
 \end{equation}
-Let $F_j$ be the CDF of component $j$. For its logit $\alpha_j$, the
-partial CDF derivative is $\partial_{\alpha_j}F_\theta=\pi_j(F_j-F_\theta)$.
-For two Gaussians with the same scale, increasing the logit of the left
-Gaussian raises the cumulative probability at the old location. The point
-moves left to restore the original rank. The estimator evaluates the CDF
-derivative and density at an ordinary mixture draw to obtain $v(Z)$.
+The percentile equation specifies the sample path implicitly. The mixture
+sampler supplies $Z$ directly, and differentiating the weighted sum of
+component CDFs at that fixed point supplies the numerator. Multiplying
+$v(Z)$ by the objective's slope gives the gradient term due to sampling.
+For $n$ independent draws $Z_1,\ldots,Z_n$, the coordinate of the gradient
+sent to the optimizer is
+\begin{equation*}
+ \frac{1}{n}\sum_{i=1}^{n}
+   \bigl[\partial_\lambda f_{\bm{\theta}}(Z_i)
+     +\partial_z f_{\bm{\theta}}(Z_i)v(Z_i)\bigr].
+\end{equation*}
 
-For a vector draw, keep one rank fixed per coordinate. The first uses its
-marginal CDF. Each later rank $S_{\theta,i}(z)=F_\theta(z_i\mid z_1,\ldots,z_{i-1})$
-is measured after conditioning on the previous coordinates. For factorized
-components, those coordinates update the component weights in the conditional
-mixture. The ranks form the vector $S_\theta$ with lower triangular Jacobian
-$D_z S_\theta$ because rank $i$ depends only on coordinates $1$ through $i$.
-For the vector $v$ of sample derivatives, solve
-$(D_z S_\theta)v=-\partial_\lambda S_\theta$ at $Z$ where the conditional
-densities are positive. The sampling term is $\nabla_z f_\theta(Z)^\top v$.
-
-\paragraph*{Post-stratified.}
-Draw one $Z\sim q_\theta$. For a given label $C=k$, a component parameter
-enters through the sampling map $T_k$ and a logit through the probability
-$\pi_k$ of selecting $k$. Post-stratification averages these contributions
-over the possible labels of $Z$ with probabilities $r_k(Z)$~\citep{burroni2026mixture}.
-If each component map is invertible, the noise $e_k=T_k^{-1}(Z;\phi_k)$
-reconstructs the same point in component $k$. Using these noises gives
+For vector draws, a factorized component has density
+$q_k(\bm{z})=\prod_{i=1}^d q_{ki}(z_i)$, where $q_{ki}$ is the marginal density
+of coordinate $i$ and $F_{ki}$ its CDF. Let $\bm{z}_{<i}$ denote the first
+$i-1$ coordinates of $\bm{z}$. Given $\bm{z}_{<i}$, write $w_{ki}$ for the
+conditional component probability and $S_{\bm{\theta},i}(\bm{z})$ for the
+conditional CDF at $z_i$, its rank.
+\begin{equation*}
+ w_{ki}(\bm{z}_{<i}) =
+ \frac{\pi_k\prod_{l<i}q_{kl}(z_l)}
+      {\sum_{j=1}^K\pi_j\prod_{l<i}q_{jl}(z_l)},\qquad
+ S_{\bm{\theta},i}(\bm{z})=\sum_{k=1}^K w_{ki}(\bm{z}_{<i}) F_{ki}(z_i).
+\end{equation*}
+For the first coordinate the products are empty, so $w_{k1}=\pi_k$.
+Collect the ranks in the vector $\bm{S}_{\bm{\theta}}(\bm{z})$. Each rank is
+uniform given the preceding coordinates, so the ranks are independent. The
+Jacobian at the draw is $\bm{J}=D_{\bm{z}}\bm{S}_{\bm{\theta}}(\bm{Z})$.
+Its $(i,j)$ entry $\partial_{z_j}S_{\bm{\theta},i}(\bm{Z})$ vanishes for
+$j>i$, so $\bm{J}$ is lower triangular. At positive conditional densities,
+the sample derivative $\bm{v}$ with fixed ranks satisfies
+\begin{equation*}
+ \bm{J}\bm{v}=-\partial_\lambda \bm{S}_{\bm{\theta}}(\bm{Z}),
+\end{equation*}
+The right-hand side holds $\bm{Z}$ fixed. The sampling term of the objective
+gradient is the inner product of $\bm{v}$ and $\bm{h}=\nabla_{\bm{z}} f_{\bm{\theta}}(\bm{Z})$.
+Solving once for a vector $\bm{a}$ with the transposed Jacobian gives this term
+for all parameter coordinates~\citep{burroni2026mixture}
 \begin{equation}
- \widehat g_\lambda
- = \partial_\lambda f_\theta(Z)
-   + \sum_{k=1}^K r_k(Z)\left[
-       \nabla_z f_\theta(Z)^\top v_k(e_k)
-       + f_\theta(Z)\,\partial_\lambda\log\pi_k\right].
+ \bm{J}^\top\bm{a}=\bm{h},\qquad
+ \bm{h}^\top\bm{v}=-\bm{a}^\top\partial_\lambda \bm{S}_{\bm{\theta}}(\bm{Z}).
+ \label{eq:implicit-adjoint}
+\end{equation}
+
+\subsection{Post-stratification}
+Draw $\bm{Z}$ by selecting the label $C$ and sampling its component with
+noise $\bm{\varepsilon}_C$. If we retain the label and the noise, we obtain
+a gradient estimate $G$ by differentiating the sampler of the chosen
+component and the probability of choosing that component.
+\begin{equation}
+ G=\partial_\lambda f_{\bm{\theta}}(\bm{Z})
+    +\nabla_{\bm{z}} f_{\bm{\theta}}(\bm{Z})^\top \bm{v}_C(\bm{\varepsilon}_C)
+    +f_{\bm{\theta}}(\bm{Z})\,\partial_\lambda\log\pi_C .
+ \label{eq:label-gradient}
+\end{equation}
+The expectation of $G$ is $\partial_\lambda\mathcal J$. The sampler
+term differentiates the within-component expectation. Averaging the
+label term uses $\pi_k\partial_\lambda\log\pi_k=\partial_\lambda\pi_k$
+to account for the derivative of the component weight.
+
+Post-stratification averages $G$ over labels given the observed point.
+The responsibility $r_k(\bm{z})=\pi_k q_k(\bm{z})/q_{\bm{\theta}}(\bm{z})$ is
+the conditional probability of label $k$ given $\bm{Z}=\bm{z}$. For a label with positive
+responsibility, an invertible component sampler recovers the noise
+$\bm{e}_k=T_k^{-1}(\bm{Z};\bm{\phi}_k)$ that would give the observed draw.
+Averaging Eq.~\eqref{eq:label-gradient} with these probabilities and noises
+gives~\citep{burroni2026mixture}
+\begin{equation}
+ \widehat g_\lambda=\mathbb E[G\mid\bm{Z}]
+ = \partial_\lambda f_{\bm{\theta}}(\bm{Z})
+   +\sum_{k\colon r_k(\bm{Z})>0} r_k(\bm{Z})\left[
+       \nabla_{\bm{z}} f_{\bm{\theta}}(\bm{Z})^\top \bm{v}_k(\bm{e}_k)
+       + f_{\bm{\theta}}(\bm{Z})\,\partial_\lambda\log\pi_k\right].
  \label{eq:poststratified}
 \end{equation}
-For a univariate Gaussian component with mean $\mu_k$ and scale $\sigma_k$,
-$e_k=(Z-\mu_k)/\sigma_k$. Holding $e_k$ fixed gives a unit sample derivative
-for $\mu_k$, so its sampling contribution is $r_k(Z)\,\partial_z f_\theta(Z)$.
+This conditional average preserves the expected gradient. With scalar
+inverse-CDF samplers, the corresponding noise is $e_k=F_k(Z)$.

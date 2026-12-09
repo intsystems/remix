@@ -1,5 +1,6 @@
 \section{Conclusion}
-The choice of estimator depends on the cost of drawing from every component,
-the distribution operations available, and which parameter gradients need
-low variance. ReMix provides a common training interface for comparing those
-tradeoffs with the same mixture and objective.
+The operations available for each component determine which ReMix
+estimators apply. Among those choices, the matched-budget results show
+why logits and locations merit separate variance measurements. The
+fitted density complements those measurements by showing how closely the
+whole training run recovers the target.
