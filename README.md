@@ -16,7 +16,7 @@ To build and install a wheel from a source checkout:
 ```bash
 python -m pip install build
 python -m build
-python -m pip install dist/remix_vi-1.0.0-py3-none-any.whl
+python -m pip install dist/remix_vi-1.0.1-py3-none-any.whl
 ```
 
 The wheel can be copied to another project or uploaded to a package index; the
